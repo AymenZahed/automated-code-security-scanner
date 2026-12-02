@@ -221,3 +221,21 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+
+# IDE
+.idea/
+.vscode/
+
+# Test coverage
+htmlcov/
+.coverage
+
+# Generated files
+uploads/
+reports/
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
