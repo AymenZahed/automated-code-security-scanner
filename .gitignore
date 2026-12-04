@@ -240,3 +240,15 @@ reports/
 .DS_Store
 Thumbs.db
 gg
+# Python virtual environment
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Environment variables
+.env
+
+# Uploaded files
+uploads/
