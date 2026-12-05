@@ -1,0 +1,254 @@
+# Database and Storage Documentation
+
+**Project:** Project 7 – Automated Code Security Scanner  
+**Component:** Database and Storage  
+**Services:** PostgreSQL 16, Redis 7
+
+## 1. Overview
+
+This component provides the supporting data services required by the Automated Code Security Scanner.
+
+It consists of:
+
+- **PostgreSQL:** Stores scan metadata and security findings.
+- **Redis:** Handles temporary task queuing between the Security API and the Scanning Worker.
+
+PostgreSQL uses the `scanner` schema, which contains two tables: `scans` and `findings`.
+
+## 2. Database Structure
+
+### 2.1. Relationship
+
+The database implements a One-to-Many (1:N) relationship:
+
+```text
+scanner.scans 1 ─────────── many scanner.findings
+```
+
+- One scan can contain zero or multiple findings.
+- Each finding belongs to exactly one scan.
+- The relationship is implemented through `findings.scan_id`, referencing `scans.id`.
+
+### 2.2. `scanner.scans`
+
+Stores information about submitted source-code archives.
+
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | UUID | Primary Key | Unique scan identifier. |
+| `file_name` | TEXT | NOT NULL | Original name of the submitted archive. |
+| `file_path` | TEXT | NOT NULL, UNIQUE | Reference or path used to locate the stored archive. |
+| `status` | TEXT | NOT NULL, CHECK | Current scan status. |
+| `created_at` | TIMESTAMPTZ | NOT NULL | Scan creation timestamp. |
+
+**Allowed statuses:**
+
+- `PENDING`: Waiting for processing.
+- `PROCESSING`: Currently being scanned.
+- `COMPLETED`: Successfully completed.
+- `FAILED`: Processing failed.
+
+**Expected status flow:**
+
+```text
+             ┌─────────────┐
+             │   PENDING   │
+             └──────┬──────┘
+                    │
+                    ▼
+             ┌─────────────┐
+             │ PROCESSING  │
+             └──────┬──────┘
+                    │
+             ┌──────┴──────┐
+             ▼             ▼
+       ┌───────────┐  ┌───────────┐
+       │ COMPLETED │  │  FAILED   │
+       └───────────┘  └───────────┘
+```
+
+### 2.3. `scanner.findings`
+
+Stores security issues detected by Bandit or Semgrep.
+
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | UUID | Primary Key | Unique finding identifier. |
+| `scan_id` | UUID | Foreign Key, NOT NULL | Associated scan identifier. |
+| `rule_id` | TEXT | NOT NULL | Detection rule identifier. |
+| `severity` | TEXT | NOT NULL, CHECK | Finding severity. |
+| `message` | TEXT | NOT NULL | Security issue description. |
+| `file_path` | TEXT | NOT NULL | Path of the affected source file. |
+| `line_start` | INTEGER | NOT NULL | First affected line. |
+
+**Allowed severity levels:** `low`, `medium`, `high`, `critical`.
+
+### 2.4. Integrity Constraints
+
+The database enforces the following rules:
+
+- UUID primary keys identify scans and findings.
+- `findings.scan_id` references `scans.id`.
+- `ON DELETE CASCADE` removes associated findings when a scan is deleted.
+- Each archive `file_path` must be unique.
+- CHECK constraints validate scan statuses and finding severity.
+- Indexes on `scans.status` and `findings.scan_id` support common queries.
+
+## 3. Storage Architecture
+
+Source-code archives are stored outside PostgreSQL.
+
+- `file_name` stores the original uploaded archive name.
+- `file_path` stores the reference or path used to locate the archive in storage.
+- PostgreSQL stores structured scan metadata and security findings.
+- Redis temporarily holds scanning tasks until workers process them.
+- The Security API creates scan records and submits tasks.
+- The Scanning Worker retrieves tasks, accesses the archive using `file_path`, performs scans, and stores results in PostgreSQL.
+
+This separates persistent application data from temporary task management.
+
+## 4. Docker and Environment Configuration
+
+Both services are defined in `docker-compose.yml` and configured through the `.env` file.
+
+### 4.1. Environment Variables
+
+| Variable | Description | Service |
+|---|---|---|
+| `POSTGRES_DB` | Database name | PostgreSQL |
+| `POSTGRES_USER` | Database username | PostgreSQL |
+| `POSTGRES_PASSWORD` | Database password | PostgreSQL |
+| `POSTGRES_PORT` | Host port | PostgreSQL |
+| `REDIS_PASSWORD` | Redis authentication password | Redis |
+| `REDIS_PORT` | Host port | Redis |
+
+### 4.2. PostgreSQL Configuration
+
+- Image: `postgres:16-alpine`
+- Default host port: `5432`
+- Database configuration is provided through environment variables.
+- A persistent Docker volume, `scanner_postgres_data`, stores database files.
+
+**Schema initialization:**
+
+When `schema.sql` is mounted into `/docker-entrypoint-initdb.d/`, PostgreSQL executes it during the initialization of an empty data volume.
+
+Initialization scripts are not automatically re-executed when an existing volume is reused. Schema changes can be applied manually:
+
+```cmd
+docker compose exec -T postgres psql -U scanner_user -d scanner < schema.sql
+```
+
+### 4.3. Redis Configuration
+
+- Image: `redis:7-alpine`
+- Default host port: `6379`
+- Authentication is enabled through `REDIS_PASSWORD`.
+- Append-only persistence is enabled using `--appendonly yes`.
+- A persistent Docker volume, `scanner_redis_data`, stores Redis data.
+- A health check verifies availability using authenticated `redis-cli ping`.
+
+**Security:** The `.env` file contains sensitive credentials and must not be committed to Git.
+
+## 5. Connectivity Tests
+
+Both services provide health checks in Docker Compose.
+
+**Check service status:**
+
+```cmd
+docker compose ps
+```
+
+**Test PostgreSQL:**
+
+```cmd
+docker compose exec postgres psql -U scanner_user -d scanner -c "SELECT current_database(), current_user;"
+```
+
+Expected result:
+
+```text
+scanner | scanner_user
+```
+
+**List database tables:**
+
+```cmd
+docker compose exec postgres psql -U scanner_user -d scanner -c "\dt scanner.*"
+```
+
+Expected tables:
+
+```text
+scanner.findings
+scanner.scans
+```
+
+**Test Redis:**
+
+```cmd
+docker compose exec redis redis-cli -a YOUR_REDIS_PASSWORD ping
+```
+
+Expected result:
+
+```text
+PONG
+```
+
+Successful PostgreSQL query execution and a Redis `PONG` response confirm that both services accept connections.
+
+## 6. API Integration – Student 1
+
+The Security API and Scanning Worker should use the following database fields:
+
+| Purpose | Field |
+|---|---|
+| Original archive name | `file_name` |
+| Archive storage reference | `file_path` |
+| Scan identifier | `scans.id` |
+| Scan status | `status` |
+| Finding identifier | `findings.id` |
+| Finding's scan reference | `scan_id` |
+| Finding severity | `severity` |
+| Affected source file | `findings.file_path` |
+| Finding line | `line_start` |
+
+**Expected workflow:**
+
+1. The Security API receives a source-code archive.
+2. It creates a scan record with `file_name`, `file_path`, and `PENDING` status.
+3. It obtains the generated scan UUID.
+4. It submits a scanning task to Redis.
+5. The Scanning Worker retrieves and processes the task.
+6. The Worker accesses the archive using `file_path`.
+7. The Worker inserts detected findings into PostgreSQL using the corresponding `scan_id`.
+8. The scan status is updated to `COMPLETED` or `FAILED`.
+
+**Integration requirement:** The Security API and Scanning Worker must use the same field names and agree on the meaning and format of `file_path`.
+
+## 7. Project Files
+
+```text
+database/
+├── .env
+├── .env.example
+├── .gitignore
+├── docker-compose.yml
+├── schema.sql
+├── Documentation.md
+└── docs/
+    ├── database-schema.png
+    └── ER-diagram.pdf
+```
+
+| File | Purpose |
+|---|---|
+| `docker-compose.yml` | Defines PostgreSQL and Redis services. |
+| `.env` | Stores local service configuration and credentials. |
+| `.env.example` | Provides an example of required environment variables without real credentials. |
+| `.gitignore` | Prevents sensitive and unnecessary files from being committed. |
+| `schema.sql` | Defines the PostgreSQL schema and database objects. |
+| `Documentation.md` | Documents database structure, service configuration, tests, and integration requirements. |
+| `docs/database-schema.png` and `docs/ER-diagram.png` | Provides a visual representation of the database tables and their relationships.|
