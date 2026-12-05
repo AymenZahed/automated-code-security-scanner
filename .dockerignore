@@ -1,0 +1,44 @@
+# Git & CI
+.git/
+.github/
+.gitignore
+Jenkinsfile
+
+# Documentation
+docs/
+*.md
+LICENSE
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+env/
+ENV/
+
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+
+# Local runtime artifacts
+uploads/
+reports/
+*.log
+
+# Tests
+tests/
+
+# IDE & OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
