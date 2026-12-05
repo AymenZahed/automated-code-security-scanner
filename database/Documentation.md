@@ -127,7 +127,7 @@ Both services are defined in `docker-compose.yml` and configured through the `.e
 - Image: `postgres:16-alpine`
 - Default host port: `5432`
 - Database configuration is provided through environment variables.
-- A persistent Docker volume, `scanner_postgres_data`, stores database files.
+- A persistent Docker volume, `postgres_data`, stores database files.
 
 **Schema initialization:**
 
@@ -136,7 +136,7 @@ When `schema.sql` is mounted into `/docker-entrypoint-initdb.d/`, PostgreSQL exe
 Initialization scripts are not automatically re-executed when an existing volume is reused. Schema changes can be applied manually:
 
 ```cmd
-docker compose exec -T postgres psql -U scanner_user -d scanner < schema.sql
+docker compose exec -T postgres psql -U scanner_user -d scanner < database/schema.sql
 ```
 
 ### 4.3. Redis Configuration
@@ -145,7 +145,7 @@ docker compose exec -T postgres psql -U scanner_user -d scanner < schema.sql
 - Default host port: `6379`
 - Authentication is enabled through `REDIS_PASSWORD`.
 - Append-only persistence is enabled using `--appendonly yes`.
-- A persistent Docker volume, `scanner_redis_data`, stores Redis data.
+- A persistent Docker volume, `redis_data`, stores Redis data.
 - A health check verifies availability using authenticated `redis-cli ping`.
 
 **Security:** The `.env` file contains sensitive credentials and must not be committed to Git.
@@ -201,7 +201,7 @@ Successful PostgreSQL query execution and a Redis `PONG` response confirm that b
 
 ## 6. API Integration – Student 1
 
-The Security API and Scanning Worker should use the following database fields:
+The following describes the expected integration workflow between the Security API, Redis, and the Scanning Worker.
 
 | Purpose | Field |
 |---|---|
@@ -228,14 +228,12 @@ The Security API and Scanning Worker should use the following database fields:
 
 **Integration requirement:** The Security API and Scanning Worker must use the same field names and agree on the meaning and format of `file_path`.
 
+
 ## 7. Project Files
 
 ```text
 database/
-├── .env
-├── .env.example
 ├── .gitignore
-├── docker-compose.yml
 ├── schema.sql
 ├── Documentation.md
 └── docs/
@@ -245,10 +243,9 @@ database/
 
 | File | Purpose |
 |---|---|
-| `docker-compose.yml` | Defines PostgreSQL and Redis services. |
-| `.env` | Stores local service configuration and credentials. |
-| `.env.example` | Provides an example of required environment variables without real credentials. |
+| `.env` (local, not committed) | Stores local service configuration and credentials. |
 | `.gitignore` | Prevents sensitive and unnecessary files from being committed. |
 | `schema.sql` | Defines the PostgreSQL schema and database objects. |
 | `Documentation.md` | Documents database structure, service configuration, tests, and integration requirements. |
-| `docs/database-schema.png` and `docs/ER-diagram.png` | Provides a visual representation of the database tables and their relationships.|
+| `docs/database-schema.png` | Provides a visual representation of the database schema. |
+| `docs/ER-diagram.pdf` | Provides the Entity-Relationship diagram. |
