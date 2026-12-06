@@ -65,8 +65,8 @@ services:
 
   api:
     build:
-      context: ./api
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: api/Dockerfile
     image: automated-code-security-scanner-api:latest
     container_name: scanner-api
     restart: unless-stopped
@@ -106,8 +106,8 @@ services:
 
   worker:
     build:
-      context: ./worker
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: worker/Dockerfile
     image: automated-code-security-scanner-worker:latest
     container_name: scanner-worker
     restart: unless-stopped
