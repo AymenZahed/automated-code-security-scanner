@@ -18,10 +18,11 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy worker source code
-COPY . .
+COPY worker/ ./worker/
+
 RUN chown -R appuser:appgroup /app
 
 USER appuser
 
 # Expects worker entrypoint at main.py (adjust module/command if entrypoint differs)
-CMD ["python", "main.py"]
+CMD ["python", "worker/main.py"]
