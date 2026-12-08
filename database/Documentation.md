@@ -226,7 +226,63 @@ The following describes the expected integration workflow between the Security A
 7. The Worker inserts detected findings into PostgreSQL using the corresponding `scan_id`.
 8. The scan status is updated to `COMPLETED` or `FAILED`.
 
-**Integration requirement:** The Security API and Scanning Worker must use the same field names and agree on the meaning and format of `file_path`.
+**Integration requirement:** The Security API and Scanning Worker must use the same field names and agree on the meaning and format of `file_path` (the MinIO object reference, e.g. `scans/<scan_id>.zip`).
+
+### 6.1. Python Database Interface (`app.database` & `app.services.db_service`)
+
+**Session helpers (`app.database`):**
+
+- `get_db()`: FastAPI dependency yielding a SQLAlchemy `Session`.
+- `get_db_session()`: Context manager yielding a SQLAlchemy `Session` for the Worker.
+- `check_db_connection() -> bool`: Runs `SELECT 1` to verify PostgreSQL connectivity.
+
+**CRUD functions (`app.services.db_service`):**
+
+- `create_scan(db, file_name, file_path, scan_id=None, status="PENDING") -> Scan`
+  - Accepts an optional `scan_id` (`UUID | str`) generated before storing the archive in MinIO.
+  - `file_path` stores the unique MinIO object key/reference (1–1024 characters).
+- `get_scan_by_id(db, scan_id) -> Scan | None`
+- `update_scan_status(db, scan_id, status) -> Scan | None`
+  - Allowed statuses: `PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`.
+- `create_finding(db, scan_id, rule_id, severity, message, file_path, line_start) -> Finding`
+- `create_findings_bulk(db, scan_id, findings_data) -> list[Finding]`
+  - Inserts a list of finding dicts (`rule_id`, `severity`, `message`, `file_path`, `line_start`) in a single atomic transaction.
+- `get_findings_by_scan_id(db, scan_id) -> list[Finding]`
+- Errors raise `ValueError` for invalid inputs or `DatabaseOperationError` (after automatic transaction `rollback()`) on SQLAlchemy failures.
+
+> **Important for Bandit integration:** `scanner.findings.severity` enforces lowercase values (`low`, `medium`, `high`, `critical`) and `line_start > 0`. `create_finding` and `create_findings_bulk` automatically normalize severity casing (e.g. `"HIGH"` -> `"high"`), and reject unsupported values with `ValueError`.
+
+### 6.2. Redis Task Queue Contract (`app.services.redis_queue`)
+
+- **Queue key:** `SCAN_QUEUE_NAME` environment variable (default: `scan_jobs`).
+- **Mechanism:** Redis List FIFO (`LPUSH` on submission, `BRPOP` on consumption).
+- **Connection:** Configured via `REDIS_URL` (or `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_DB`).
+
+**Job JSON message format:**
+
+```json
+{
+  "scan_id": "550e8400-e29b-41d4-a716-446655440000",
+  "file_path": "scans/550e8400-e29b-41d4-a716-446655440000.zip",
+  "file_name": "project.zip",
+  "created_at": "2026-12-06T17:00:00+00:00"
+}
+```
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `scan_id` | string (UUID) | Yes | Scan identifier in `scanner.scans`. |
+| `file_path` | string | Yes | MinIO object reference to download the ZIP archive. |
+| `file_name` | string | No | Original archive name for logging/reporting. |
+| `created_at` | string (ISO-8601) | No | UTC timestamp when the job was queued. |
+
+**Queue functions (`app.services.redis_queue`):**
+
+- `enqueue_scan_job(scan_id, file_path, file_name=None) -> dict` — Used by the API (`POST /scans/upload`) after storing the archive in MinIO and creating the `Scan` record.
+- `consume_scan_job(timeout=5) -> dict | None` — Used by the Worker (`BRPOP`) to wait for and parse the next job; returns `None` on timeout.
+- `dequeue_scan_job() -> dict | None` — Non-blocking `RPOP` variant.
+- `ping_redis() -> bool` — Connectivity check.
+- Connection, timeout, authentication, or malformed payload errors raise `QueueOperationError`.
 
 
 ## 7. Project Files
