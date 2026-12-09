@@ -23,3 +23,4 @@ typing_extensions==4.16.0
 uvicorn==0.55.0
 minio==7.2.20
 python-dotenv==1.2.4
+redis==8.2.0
