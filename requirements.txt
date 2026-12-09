@@ -24,3 +24,7 @@ uvicorn==0.55.0
 minio==7.2.20
 python-dotenv==1.2.4
 redis==8.2.0
+bandit==1.9.4
+SQLAlchemy==2.1.10
+psycopg==3.3.9
+psycopg-binary==3.3.9

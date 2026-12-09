@@ -1,6 +1,7 @@
 
 import io
 import zipfile
+
 from fastapi.testclient import TestClient
 from app.main import app
 
@@ -18,13 +19,14 @@ def test_health():
 def test_upload_non_zip():
     response = client.post(
         "/scans/upload",
-        files={"file": ("test.txt", b"hello", "text/plain")}
+        files={
+            "file": ("test.txt", b"hello", "text/plain")
+        }
     )
 
     assert response.status_code == 400
     assert response.json()["detail"] == "Only ZIP files are accepted"
 
-  
 
 def create_valid_zip():
     buffer = io.BytesIO()
@@ -47,7 +49,7 @@ def test_upload_valid_zip():
         }
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 202
     assert response.json()["status"] == "PENDING"
     assert "scan_id" in response.json()
 
@@ -79,13 +81,18 @@ def test_upload_empty_file():
     assert response.status_code == 400
     assert response.json()["detail"] == "Empty file"
 
+
 def test_upload_file_under_limit():
     content = create_valid_zip()
 
     # Créer un ZIP valide de 19 Mo
     buffer = io.BytesIO(content)
+
     with zipfile.ZipFile(buffer, "a") as z:
-        z.writestr("large_file.txt", b"A" * (19 * 1024 * 1024))
+        z.writestr(
+            "large_file.txt",
+            b"A" * (19 * 1024 * 1024)
+        )
 
     response = client.post(
         "/scans/upload",
@@ -98,7 +105,8 @@ def test_upload_file_under_limit():
         }
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 202
+    assert response.json()["status"] == "PENDING"
 
 
 def test_upload_file_over_limit():
@@ -106,8 +114,12 @@ def test_upload_file_over_limit():
 
     # Créer un ZIP valide de plus de 20 Mo
     buffer = io.BytesIO(content)
+
     with zipfile.ZipFile(buffer, "a") as z:
-        z.writestr("large_file.txt", b"A" * (21 * 1024 * 1024))
+        z.writestr(
+            "large_file.txt",
+            b"A" * (21 * 1024 * 1024)
+        )
 
     response = client.post(
         "/scans/upload",

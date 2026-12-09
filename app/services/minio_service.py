@@ -88,3 +88,12 @@ def download_file(object_name: str, destination: str) -> None:
         if response is not None:
             response.close()
             response.release_conn()
+def delete_file(object_name: str) -> None:
+    try:
+        client = get_minio_client()
+        client.remove_object(MINIO_BUCKET, object_name)
+
+    except Exception as exc:
+        raise MinIOStorageError(
+            f"Cannot delete object from MinIO: {exc}"
+        ) from exc

@@ -17,7 +17,7 @@ def get_redis_client():
         REDIS_URL,
         decode_responses=True,
         socket_connect_timeout=5,
-        socket_timeout=5,
+        socket_timeout=15,
     )
 
 
@@ -31,7 +31,9 @@ def enqueue_scan(scan_id: str, object_name: str):
         }
 
         client.xadd(QUEUE_NAME, job)
+
     except redis.RedisError as exc:
         raise RuntimeError(f"Cannot enqueue scan: {exc}") from exc
+
     finally:
         client.close()
