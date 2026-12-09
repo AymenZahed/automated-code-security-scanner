@@ -1,17 +1,20 @@
 
 from fastapi import APIRouter, UploadFile, File, HTTPException
-from uuid import uuid4
+from uuid import uuid4, UUID
 from io import BytesIO
 import zipfile
 
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.models import Scan
+from app.models import Scan, Finding
+
 from app.services.minio_service import (
     upload_file,
+    delete_file,
     MinIOStorageError,
 )
+
 from app.services.redis_service import enqueue_scan
 
 
@@ -23,17 +26,21 @@ router = APIRouter(
 MAX_FILE_SIZE = 20 * 1024 * 1024  # 20 MB
 
 
+# ==========================================
+# 1. Upload a ZIP project
+# ==========================================
+
 @router.post("/upload", status_code=202)
 async def upload_project(file: UploadFile = File(...)):
 
-    # 1. Vérifier l'extension
+    # Check file extension
     if not file.filename or not file.filename.lower().endswith(".zip"):
         raise HTTPException(
             status_code=400,
             detail="Only ZIP files are accepted"
         )
 
-    # 2. Lire le fichier avec une limite de taille
+    # Read file with size limit
     content = await file.read(MAX_FILE_SIZE + 1)
 
     if not content:
@@ -48,23 +55,24 @@ async def upload_project(file: UploadFile = File(...)):
             detail="File too large. Maximum size is 20 MB"
         )
 
-    # 3. Vérifier que le fichier est un ZIP valide
+    # Validate ZIP archive
     if not zipfile.is_zipfile(BytesIO(content)):
         raise HTTPException(
             status_code=400,
             detail="Invalid ZIP archive"
         )
 
-    # 4. Générer un identifiant unique
+    # Generate unique scan ID
     scan_id = uuid4()
     object_name = f"{scan_id}.zip"
 
     db: Session = SessionLocal()
+
     stored_in_minio = False
     scan_created = False
 
     try:
-        # 5. Envoyer le ZIP vers MinIO
+        # 1. Upload ZIP to MinIO
         upload_file(
             BytesIO(content),
             str(scan_id),
@@ -72,7 +80,7 @@ async def upload_project(file: UploadFile = File(...)):
         )
         stored_in_minio = True
 
-        # 6. Enregistrer les informations dans PostgreSQL
+        # 2. Create scan record in PostgreSQL
         scan = Scan(
             id=scan_id,
             file_name=file.filename,
@@ -84,10 +92,9 @@ async def upload_project(file: UploadFile = File(...)):
         db.commit()
         scan_created = True
 
-        # 7. Envoyer le travail dans Redis
+        # 3. Send job to Redis
         enqueue_scan(str(scan_id), object_name)
 
-        # 8. Retourner la réponse
         return {
             "scan_id": str(scan_id),
             "filename": file.filename,
@@ -97,28 +104,120 @@ async def upload_project(file: UploadFile = File(...)):
 
     except MinIOStorageError as exc:
         db.rollback()
+
+        # Clean up MinIO if the upload completed
+        if stored_in_minio:
+            try:
+                delete_file(object_name)
+            except MinIOStorageError as cleanup_error:
+                print(f"MinIO cleanup failed: {cleanup_error}")
+
         raise HTTPException(
             status_code=503,
-            detail=f"Storage error: {exc}"
+            detail="MinIO storage error"
         ) from exc
 
     except Exception as exc:
         db.rollback()
 
-        # Éviter de laisser un scan sans tâche Redis
+        # Remove PostgreSQL record if it was created
         if scan_created:
             try:
                 db.query(Scan).filter(
                     Scan.id == scan_id
                 ).delete()
                 db.commit()
-            except Exception:
+            except Exception as cleanup_error:
                 db.rollback()
+                print(f"Database cleanup failed: {cleanup_error}")
+
+        # Remove ZIP object from MinIO
+        if stored_in_minio:
+            try:
+                delete_file(object_name)
+            except MinIOStorageError as cleanup_error:
+                print(f"MinIO cleanup failed: {cleanup_error}")
 
         raise HTTPException(
             status_code=503,
             detail="Unable to process the upload"
         ) from exc
+
+    finally:
+        db.close()
+
+
+# ==========================================
+# 2. Get scan information
+# ==========================================
+
+@router.get("/{scan_id}")
+def get_scan(scan_id: UUID):
+
+    db: Session = SessionLocal()
+
+    try:
+        scan = db.query(Scan).filter(
+            Scan.id == scan_id
+        ).first()
+
+        if not scan:
+            raise HTTPException(
+                status_code=404,
+                detail="Scan not found"
+            )
+
+        return {
+            "scan_id": str(scan.id),
+            "filename": scan.file_name,
+            "file_path": scan.file_path,
+            "status": scan.status,
+            "created_at": scan.created_at
+        }
+
+    finally:
+        db.close()
+
+
+# ==========================================
+# 3. Get scan findings
+# ==========================================
+
+@router.get("/{scan_id}/findings")
+def get_scan_findings(scan_id: UUID):
+
+    db: Session = SessionLocal()
+
+    try:
+        scan = db.query(Scan).filter(
+            Scan.id == scan_id
+        ).first()
+
+        if not scan:
+            raise HTTPException(
+                status_code=404,
+                detail="Scan not found"
+            )
+
+        findings = db.query(Finding).filter(
+            Finding.scan_id == scan_id
+        ).all()
+
+        return {
+            "scan_id": str(scan.id),
+            "total_findings": len(findings),
+            "findings": [
+                {
+                    "id": str(f.id),
+                    "rule_id": f.rule_id,
+                    "severity": f.severity,
+                    "message": f.message,
+                    "file_path": f.file_path,
+                    "line_start": f.line_start
+                }
+                for f in findings
+            ]
+        }
 
     finally:
         db.close()
