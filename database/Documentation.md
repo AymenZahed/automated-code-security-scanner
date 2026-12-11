@@ -252,37 +252,36 @@ The following describes the expected integration workflow between the Security A
 
 > **Important for Bandit integration:** `scanner.findings.severity` enforces lowercase values (`low`, `medium`, `high`, `critical`) and `line_start > 0`. `create_finding` and `create_findings_bulk` automatically normalize severity casing (e.g. `"HIGH"` -> `"high"`), and reject unsupported values with `ValueError`.
 
-### 6.2. Redis Task Queue Contract (`app.services.redis_queue`)
+### 6.2. Redis Task Queue Contract (`app.services.redis_service`)
 
-- **Queue key:** `SCAN_QUEUE_NAME` environment variable (default: `scan_jobs`).
-- **Mechanism:** Redis List FIFO (`LPUSH` on submission, `BRPOP` on consumption).
+- **Stream key:** `QUEUE_NAME` (`SCAN_QUEUE_NAME` environment variable, default: `scan_jobs`).
+- **Consumer group:** `GROUP_NAME` (`SCAN_CONSUMER_GROUP` environment variable, default: `scan_workers`).
+- **Mechanism:** Redis Streams (`XADD` on submission, `XGROUP CREATE` + `XREADGROUP` + `XACK` on consumption).
 - **Connection:** Configured via `REDIS_URL` (or `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_DB`).
 
-**Job JSON message format:**
+**Stream entry fields:**
 
 ```json
 {
   "scan_id": "550e8400-e29b-41d4-a716-446655440000",
-  "file_path": "scans/550e8400-e29b-41d4-a716-446655440000.zip",
-  "file_name": "project.zip",
-  "created_at": "2026-12-06T17:00:00+00:00"
+  "object_name": "550e8400-e29b-41d4-a716-446655440000.zip"
 }
 ```
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `scan_id` | string (UUID) | Yes | Scan identifier in `scanner.scans`. |
-| `file_path` | string | Yes | MinIO object reference to download the ZIP archive. |
-| `file_name` | string | No | Original archive name for logging/reporting. |
-| `created_at` | string (ISO-8601) | No | UTC timestamp when the job was queued. |
+| `object_name` | string | Yes | MinIO object reference stored in `scanner.scans.file_path`. |
 
-**Queue functions (`app.services.redis_queue`):**
+**Queue functions (`app.services.redis_service`):**
 
-- `enqueue_scan_job(scan_id, file_path, file_name=None) -> dict` — Used by the API (`POST /scans/upload`) after storing the archive in MinIO and creating the `Scan` record.
-- `consume_scan_job(timeout=5) -> dict | None` — Used by the Worker (`BRPOP`) to wait for and parse the next job; returns `None` on timeout.
-- `dequeue_scan_job() -> dict | None` — Non-blocking `RPOP` variant.
+- `get_redis_client(socket_timeout=15.0) -> redis.Redis` — Returns a configured Redis client (`decode_responses=True`).
+- `enqueue_scan(scan_id, object_name) -> str` — Used by the API (`POST /scans/upload`) to submit a scan job via `XADD` and return the Redis Stream entry ID.
+- `ensure_consumer_group(queue_name=..., group_name=...)` — Creates the consumer group with `MKSTREAM` (ignoring `BUSYGROUP`).
+- `consume_scan_job(consumer_name="worker-1", block_ms=5000) -> tuple[str, dict[str, str]] | None` — Reads the next entry via `XREADGROUP` or returns `None` on timeout.
+- `ack_scan_job(message_id) -> int` — Acknowledges a processed entry via `XACK`.
 - `ping_redis() -> bool` — Connectivity check.
-- Connection, timeout, authentication, or malformed payload errors raise `QueueOperationError`.
+- Connection, timeout, authentication, or malformed entry errors raise `QueueOperationError` (subclass of `RuntimeError`).
 
 
 ## 7. Project Files

@@ -1,4 +1,4 @@
-"""Service exports for database persistence and Redis task queuing."""
+"""Service exports for database persistence and Redis Streams task queuing."""
 
 from app.services.db_service import (
     DatabaseOperationError,
@@ -10,17 +10,17 @@ from app.services.db_service import (
     get_scan_by_id,
     update_scan_status,
 )
-from app.services.redis_queue import (
-    DEFAULT_SCAN_QUEUE_NAME,
+from app.services.redis_service import (
+    GROUP_NAME,
+    QUEUE_NAME,
     QueueOperationError,
-    build_scan_job_payload,
+    ack_scan_job,
     consume_scan_job,
-    dequeue_scan_job,
-    enqueue_scan_job,
-    get_queue_length,
+    enqueue_scan,
+    ensure_consumer_group,
     get_redis_client,
     get_redis_url,
-    get_scan_queue_name,
+    get_stream_length,
     ping_redis,
 )
 
@@ -33,15 +33,15 @@ __all__ = [
     "create_findings_bulk",
     "get_findings_by_scan_id",
     "delete_scan",
-    "DEFAULT_SCAN_QUEUE_NAME",
+    "QUEUE_NAME",
+    "GROUP_NAME",
     "QueueOperationError",
-    "get_scan_queue_name",
     "get_redis_url",
     "get_redis_client",
-    "build_scan_job_payload",
-    "enqueue_scan_job",
+    "enqueue_scan",
+    "ensure_consumer_group",
     "consume_scan_job",
-    "dequeue_scan_job",
-    "get_queue_length",
+    "ack_scan_job",
+    "get_stream_length",
     "ping_redis",
 ]

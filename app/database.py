@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 import os
+from pathlib import Path
 from typing import Generator
 
 from sqlalchemy import create_engine, text
@@ -9,15 +10,23 @@ from sqlalchemy.engine import URL
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
+try:
+    from dotenv import load_dotenv
+
+    _PROJECT_ROOT = Path(__file__).resolve().parent.parent
+    load_dotenv(_PROJECT_ROOT / ".env", override=False)
+except ImportError:
+    pass
+
 
 def get_database_url() -> str | URL:
-    """Resolve the PostgreSQL connection URL from environment variables."""
+    """Resolve the PostgreSQL connection URL (psycopg3) from environment variables."""
     database_url = os.getenv("DATABASE_URL")
     if database_url:
         if database_url.startswith("postgres://"):
-            return "postgresql+psycopg2://" + database_url[len("postgres://") :]
+            return "postgresql+psycopg://" + database_url[len("postgres://") :]
         if database_url.startswith("postgresql://"):
-            return "postgresql+psycopg2://" + database_url[len("postgresql://") :]
+            return "postgresql+psycopg://" + database_url[len("postgresql://") :]
         return database_url
 
     user = os.getenv("POSTGRES_USER", "scanner_user")
@@ -27,7 +36,7 @@ def get_database_url() -> str | URL:
     database = os.getenv("POSTGRES_DB", "scanner")
 
     return URL.create(
-        drivername="postgresql+psycopg2",
+        drivername="postgresql+psycopg",
         username=user,
         password=password,
         host=host,
