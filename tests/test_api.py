@@ -4,11 +4,29 @@ import io
 import uuid
 import zipfile
 
+import pytest
+
 import app.routes.scans as scans_module
 from app.database import SessionLocal
 from app.models import Scan
 from app.services.minio_service import MinIOStorageError, delete_file
-from app.services.redis_service import QueueOperationError
+from app.services.redis_service import (
+    QUEUE_NAME,
+    QueueOperationError,
+    get_redis_client,
+)
+
+
+@pytest.fixture(autouse=True)
+def _cleanup_scan_queue():
+    """Remove jobs enqueued by upload tests from the isolated test Redis."""
+    yield
+
+    client = get_redis_client()
+    try:
+        client.delete(QUEUE_NAME)
+    finally:
+        client.close()
 
 
 def create_valid_zip(payload_size=1024):
