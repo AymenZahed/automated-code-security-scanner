@@ -57,6 +57,8 @@ The agent that runs the job must have:
 - Network access to GitHub and `ghcr.io`
 - Free local ports `5433`, `6380`, `9002`, and `9003` for the isolated test services
 
+The test stack uses fixed host ports, so only one build should use an agent at a time. `disableConcurrentBuilds()` serializes builds of the same branch; if `dev` and `main` must build concurrently, use separate agents or a lockable resource.
+
 The agent user must be allowed to run Docker without interactive `sudo`. Verify on the agent:
 
 ```bash
@@ -158,6 +160,8 @@ docker compose -p scanner-test -f docker-compose.test.yml up minio-test-init
 This uses a dedicated Compose project named `scanner-test`, separate ports, and separate volumes. It does not touch development containers or development volumes.
 
 The long-running services are started with `--wait`. The one-shot `minio-test-init` service is started separately afterwards, so its exit code is checked explicitly. Waiting on it with `--wait` would make Compose report a failure even when the initializer exits successfully.
+
+Because the stack binds fixed host ports, the pipeline uses `disableConcurrentBuilds()`. Do not run multiple builds of this job on the same agent at the same time.
 
 ### 5.5 Automated Tests (`dev`, `main`)
 

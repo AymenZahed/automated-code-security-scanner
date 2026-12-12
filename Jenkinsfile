@@ -6,6 +6,9 @@ pipeline {
         timestamps()
         timeout(time: 45, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '20'))
+        // The isolated test stack uses fixed host ports. Never run two builds
+        // of this job at the same time on the same agent.
+        disableConcurrentBuilds()
     }
 
     parameters {
