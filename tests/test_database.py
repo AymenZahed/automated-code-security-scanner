@@ -4,8 +4,9 @@ from contextlib import contextmanager
 import uuid
 
 import pytest
-from sqlalchemy import inspect
+from sqlalchemy import create_engine, inspect
 
+import app.database as database_module
 from app.database import SessionLocal, check_db_connection, engine
 from app.models import Finding, Scan
 from app.services.db_service import (
@@ -227,3 +228,17 @@ def test_database_validation_and_rollback_on_duplicate_file_path():
                 )
         finally:
             delete_scan(db, first_scan_id)
+
+
+def test_check_db_connection_returns_false_when_database_unreachable(monkeypatch):
+    unreachable_engine = create_engine(
+        "postgresql+psycopg://scanner_test:test-db-password@127.0.0.1:59999/scanner_test",
+        connect_args={"connect_timeout": 1},
+        pool_pre_ping=True,
+    )
+    monkeypatch.setattr(database_module, "engine", unreachable_engine)
+
+    try:
+        assert check_db_connection() is False
+    finally:
+        unreachable_engine.dispose()
