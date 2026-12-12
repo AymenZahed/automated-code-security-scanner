@@ -157,6 +157,8 @@ services:
       MINIO_SECURE: ${MINIO_SECURE:-false}
       UPLOAD_DIR: ${UPLOAD_DIR:-/app/uploads}
       REPORTS_DIR: ${REPORTS_DIR:-/app/reports}
+      MAX_ZIP_FILES: ${MAX_ZIP_FILES:-1000}
+      MAX_UNCOMPRESSED_BYTES: ${MAX_UNCOMPRESSED_BYTES:-524288000}
     volumes:
       - uploads_data:/app/uploads
       - reports_data:/app/reports

@@ -4,6 +4,7 @@ import logging
 import os
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -35,12 +36,31 @@ DLQ_NAME = "scan_jobs_dlq"
 # Recover jobs pending for at least 60 10 minutes (600,000 ms)
 PENDING_MIN_IDLE_TIME = 600000
 
+# ZIP extraction resource limits
+MAX_ZIP_FILES = int(os.getenv("MAX_ZIP_FILES", "1000"))
+MAX_UNCOMPRESSED_BYTES = int(
+    os.getenv("MAX_UNCOMPRESSED_BYTES", str(500 * 1024 * 1024))
+)
+
 
 def extract_zip(zip_path, extract_dir):
     root = Path(extract_dir).resolve()
 
     with zipfile.ZipFile(zip_path) as archive:
-        for member in archive.infolist():
+        members = archive.infolist()
+
+        if len(members) > MAX_ZIP_FILES:
+            raise ValueError(
+                f"Archive contains too many files (limit: {MAX_ZIP_FILES})"
+            )
+
+        total_uncompressed = sum(member.file_size for member in members)
+        if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
+            raise ValueError(
+                "Archive expands beyond the allowed uncompressed size"
+            )
+
+        for member in members:
             target = (root / member.filename).resolve()
 
             if target != root and root not in target.parents:
@@ -53,7 +73,7 @@ def extract_zip(zip_path, extract_dir):
 
 def run_bandit(directory):
     result = subprocess.run(
-        ["bandit", "-r", str(directory), "-f", "json"],
+        [sys.executable, "-m", "bandit", "-r", str(directory), "-f", "json"],
         capture_output=True,
         text=True,
         timeout=300,
