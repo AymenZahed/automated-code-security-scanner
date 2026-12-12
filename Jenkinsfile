@@ -33,7 +33,7 @@ pipeline {
 
     environment {
         VENV = '.venv'
-        PYTHON = 'python3.11'
+        PYTHON = 'python3.12'
         API_IMAGE = 'security-scanner-api'
         WORKER_IMAGE = 'security-scanner-worker'
 
