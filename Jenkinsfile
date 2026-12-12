@@ -6,9 +6,11 @@ pipeline {
         timestamps()
         timeout(time: 45, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '20'))
-        // The isolated test stack uses fixed host ports. Never run two builds
-        // of this job at the same time on the same agent.
+        // The isolated test stack uses fixed host ports. Serialize every build
+        // that may touch the stack, including dev, main, and the temporary
+        // feature branch, across all Multibranch jobs.
         disableConcurrentBuilds()
+        lock('scanner-test-stack')
     }
 
     parameters {
@@ -80,6 +82,7 @@ pipeline {
                 anyOf {
                     branch 'dev'
                     branch 'main'
+                    branch 'feat/Automated-Testing'
                 }
             }
             steps {
@@ -99,6 +102,7 @@ pipeline {
                 anyOf {
                     branch 'dev'
                     branch 'main'
+                    branch 'feat/Automated-Testing'
                 }
             }
             steps {
@@ -119,6 +123,7 @@ pipeline {
                 anyOf {
                     branch 'dev'
                     branch 'main'
+                    branch 'feat/Automated-Testing'
                 }
             }
             steps {
@@ -160,6 +165,7 @@ pipeline {
                 anyOf {
                     branch 'dev'
                     branch 'main'
+                    branch 'feat/Automated-Testing'
                 }
             }
             steps {
@@ -176,6 +182,7 @@ pipeline {
                 anyOf {
                     branch 'dev'
                     branch 'main'
+                    branch 'feat/Automated-Testing'
                 }
             }
             steps {
@@ -238,7 +245,11 @@ pipeline {
 
     post {
         always {
-            sh 'docker compose -p scanner-test -f docker-compose.test.yml down -v --remove-orphans || true'
+            script {
+                if (env.BRANCH_NAME in ['dev', 'main', 'feat/Automated-Testing']) {
+                    sh 'docker compose -p scanner-test -f docker-compose.test.yml down -v --remove-orphans || true'
+                }
+            }
             archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true
         }
         success {

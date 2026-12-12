@@ -10,23 +10,24 @@ No GitHub Actions workflow is used. Jenkins is the CI/CD platform for this proje
 
 ## 1. Branch behaviour
 
-| Stage | `dev` | `main` |
-|---|---|---|
-| Checkout | yes | yes |
-| Resolve Git commit SHA for the image tag | yes | yes |
-| Install Python dependencies | yes | yes |
-| Start isolated test services | yes | yes |
-| Run pytest + publish JUnit | yes | yes |
-| Bandit security check | no | yes |
-| Build API image | yes | yes |
-| Build Worker image | yes | yes |
-| Push images to GHCR | no | yes |
-| Deployment stage | no | reserved / disabled |
+| Stage | `dev` | `main` | `feat/Automated-Testing` (temporary) |
+|---|---|---|---|
+| Checkout | yes | yes | yes |
+| Resolve Git commit SHA for the image tag | yes | yes | yes |
+| Install Python dependencies | yes | yes | yes |
+| Start isolated test services | yes | yes | yes |
+| Run pytest + publish JUnit | yes | yes | yes |
+| Bandit security check | no | yes | no |
+| Build API image | yes | yes | yes |
+| Build Worker image | yes | yes | yes |
+| Push images to GHCR | no | yes | no |
+| Deployment stage | no | reserved / disabled | no |
 
 - `dev` validates the application and produces local Docker images only. It never authenticates to GHCR, pushes images, or deploys.
 - `main` runs the complete pipeline. If pytest or Bandit fails, the build stops and the push and deployment stages do not run.
+- `feat/Automated-Testing` is temporarily allowed to run the common test and Docker build stages so the feature branch is validated before merge. Remove it from the `Jenkinsfile` stage conditions and the cleanup guard once the branch is merged.
 - Docker image tags use the full Git commit SHA (`git rev-parse HEAD`). The same SHA is used for the local image and the GHCR image, which makes published images immutable and traceable.
-- Branches other than `dev` and `main` are not the supported delivery branches. The isolated test and build stages are restricted to `dev` and `main`.
+- Branches other than `dev`, `main`, and the temporary feature branch do not run the isolated test or build stages.
 
 ---
 
@@ -43,8 +44,11 @@ Install at least:
 - **Credentials Binding**
 - **JUnit**
 - **Timestamper**
+- **Lockable Resources**
 - **Docker Pipeline** (optional, useful for Docker-related steps)
 - **Workspace Cleanup** (optional)
+
+Create a lockable resource named `scanner-test-stack` under **Manage Jenkins → System → Lockable Resources**. The pipeline acquires this lock for the entire build, so builds from `dev`, `main`, and the temporary feature branch cannot use the isolated stack at the same time. This is required because each branch is a separate Multibranch Pipeline job; `disableConcurrentBuilds()` alone only serializes builds of the same job.
 
 ### 2.2 Jenkins agent tools
 
@@ -57,7 +61,7 @@ The agent that runs the job must have:
 - Network access to GitHub and `ghcr.io`
 - Free local ports `5433`, `6380`, `9002`, and `9003` for the isolated test services
 
-The test stack uses fixed host ports, so only one build should use an agent at a time. `disableConcurrentBuilds()` serializes builds of the same branch; if `dev` and `main` must build concurrently, use separate agents or a lockable resource.
+The test stack uses fixed host ports, so only one build may use the stack on an agent at a time. The pipeline uses `lock('scanner-test-stack')` to serialize all branches of this Multibranch Pipeline. `disableConcurrentBuilds()` is kept as an extra guard against duplicate builds of the same branch. Do not use the same `scanner-test` Compose project or ports from another job at the same time unless that job also takes the same lock.
 
 The agent user must be allowed to run Docker without interactive `sudo`. Verify on the agent:
 
@@ -139,7 +143,7 @@ Checks out the exact revision selected by the Multibranch Pipeline (`checkout sc
 
 Runs `git rev-parse HEAD` and exports the full commit SHA as `IMAGE_TAG`. All image builds and GHCR pushes use this tag.
 
-### 5.3 Install Dependencies (`dev`, `main`)
+### 5.3 Install Dependencies (`dev`, `main`, `feat/Automated-Testing`)
 
 ```bash
 python3.11 -m venv .venv
@@ -149,7 +153,7 @@ python3.11 -m venv .venv
 
 The virtual environment is removed and recreated so a reused agent does not run tests against stale packages.
 
-### 5.4 Start Isolated Test Services (`dev`, `main`)
+### 5.4 Start Isolated Test Services (`dev`, `main`, `feat/Automated-Testing`)
 
 ```bash
 docker compose -p scanner-test -f docker-compose.test.yml down -v --remove-orphans
@@ -161,9 +165,9 @@ This uses a dedicated Compose project named `scanner-test`, separate ports, and 
 
 The long-running services are started with `--wait`. The one-shot `minio-test-init` service is started separately afterwards, so its exit code is checked explicitly. Waiting on it with `--wait` would make Compose report a failure even when the initializer exits successfully.
 
-Because the stack binds fixed host ports, the pipeline uses `disableConcurrentBuilds()`. Do not run multiple builds of this job on the same agent at the same time.
+Because the stack binds fixed host ports, the pipeline acquires the shared `scanner-test-stack` lock for the entire build. This serializes `dev`, `main`, and `feat/Automated-Testing` Multibranch jobs, not just repeated builds of one job. The stack startup, test execution, and cleanup therefore run atomically with respect to other builds using the same lock.
 
-### 5.5 Automated Tests (`dev`, `main`)
+### 5.5 Automated Tests (`dev`, `main`, `feat/Automated-Testing`)
 
 ```bash
 .venv/bin/pytest tests/ -v --junitxml=reports/junit.xml
@@ -179,13 +183,13 @@ The JUnit XML report is published in the Jenkins build page and archived. A fail
 
 The policy is **medium or higher severity** and **medium or higher confidence**. Bandit is not wrapped in `|| true`; findings fail the build and prevent image publication. The JSON report is archived.
 
-### 5.7 Build API Image (`dev`, `main`)
+### 5.7 Build API Image (`dev`, `main`, `feat/Automated-Testing`)
 
 ```bash
 docker build -f api/Dockerfile -t security-scanner-api:<git-sha> .
 ```
 
-### 5.8 Build Worker Image (`dev`, `main`)
+### 5.8 Build Worker Image (`dev`, `main`, `feat/Automated-Testing`)
 
 ```bash
 docker build -f worker/Dockerfile -t security-scanner-worker:<git-sha> .
@@ -206,13 +210,13 @@ The deployment stage is a placeholder for Student 5's Kubernetes work. It is dis
 
 ### 5.11 Cleanup
 
-The pipeline `post { always }` block runs:
+The pipeline `post { always }` block runs cleanup only for branches that started the isolated stack (`dev`, `main`, and `feat/Automated-Testing`):
 
 ```bash
 docker compose -p scanner-test -f docker-compose.test.yml down -v --remove-orphans
 ```
 
-This removes only the isolated `scanner-test` containers, network, and volumes. Reports are archived before the build finishes.
+Cleanup runs while the `scanner-test-stack` lock is still held, so it cannot remove another build's services. Branches that do not start the stack do not run Docker cleanup. This removes only the isolated `scanner-test` containers, network, and volumes. Reports are archived before the build finishes.
 
 ---
 
@@ -326,7 +330,8 @@ The pipeline does not push a `latest` tag. Consumers should reference the immuta
 | `python3.11: not found` | Agent missing Python 3.11 | Install `python3.11` on the agent or update `PYTHON` in the Jenkinsfile |
 | `permission denied ... docker.sock` | Jenkins user is not in the Docker group | Add `jenkins` to `docker`, restart Jenkins, re-run |
 | `unknown flag: --wait` | Docker Compose v1 or old Compose v2 | Upgrade to a current Docker Compose v2 plugin |
-| `port is already allocated` on `5433`, `6380`, `9002`, or `9003` | Development stack or another job is using the ports | Stop the conflicting stack or use a dedicated agent |
+| `port is already allocated` on `5433`, `6380`, `9002`, or `9003` | Development stack or another job is using the ports | Stop the conflicting stack; make sure other jobs take the `scanner-test-stack` lock; or use a dedicated agent |
+| Lock acquisition fails for `scanner-test-stack` | Lockable Resources plugin is missing, or the resource is disabled/reserved | Install the plugin and create or enable `scanner-test-stack` under **Manage Jenkins → System → Lockable Resources** |
 | `Connection refused` to PostgreSQL, Redis, or MinIO in tests | Test services are not healthy | Check `docker compose -p scanner-test ... ps` and the service logs |
 | MinIO reports `MINIO_ROOT_PASSWORD is not configured` | Environment variables are missing in the shell or Jenkins job | Export the test variables or check the pipeline `environment` block |
 | Tests pass locally but fail in Jenkins | Jenkins is not using the isolated services or is missing environment variables | Compare the pipeline `environment` block with section 6.2 |
