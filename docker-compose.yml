@@ -48,7 +48,7 @@ services:
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
     ports:
       - "9000:9000"
       - "9001:9001"
@@ -63,27 +63,47 @@ services:
     networks:
       - scanner-network
 
+  minio-init:
+    image: pgsty/minio:latest
+    container_name: scanner-minio-init
+    restart: "no"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+      MINIO_BUCKET: ${MINIO_BUCKET:-security-scanner}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        mc alias set local http://minio:9000 "$${MINIO_ROOT_USER}" "$${MINIO_ROOT_PASSWORD}" &&
+        mc mb --ignore-existing "local/$${MINIO_BUCKET}" &&
+        echo "MinIO bucket '$${MINIO_BUCKET}' is ready"
+    depends_on:
+      minio:
+        condition: service_healthy
+    networks:
+      - scanner-network
+
   api:
     build:
       context: .
       dockerfile: api/Dockerfile
-    image: automated-code-security-scanner-api:latest
+    image: ${API_IMAGE:-security-scanner-api}:${IMAGE_TAG:-latest}
     container_name: scanner-api
     restart: unless-stopped
     environment:
-      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      DATABASE_URL: ${DATABASE_URL_DOCKER:-${DATABASE_URL:?Set DATABASE_URL or DATABASE_URL_DOCKER in .env}}
       POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
       POSTGRES_PORT: ${POSTGRES_PORT:-5432}
       POSTGRES_USER: ${POSTGRES_USER:-scanner_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-scanner}
-      REDIS_URL: ${REDIS_URL:?Set REDIS_URL in .env}
+      REDIS_URL: ${REDIS_URL_DOCKER:-${REDIS_URL:?Set REDIS_URL or REDIS_URL_DOCKER in .env}}
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
-      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-minio:9000}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT_DOCKER:-${MINIO_ENDPOINT:-minio:9000}}
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
       MINIO_BUCKET: ${MINIO_BUCKET:-security-scanner}
       MINIO_SECURE: ${MINIO_SECURE:-false}
       UPLOAD_DIR: ${UPLOAD_DIR:-/app/uploads}
@@ -94,6 +114,12 @@ services:
     volumes:
       - uploads_data:/app/uploads
       - reports_data:/app/reports
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     depends_on:
       postgres:
         condition: service_healthy
@@ -101,6 +127,8 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
     networks:
       - scanner-network
 
@@ -108,23 +136,23 @@ services:
     build:
       context: .
       dockerfile: worker/Dockerfile
-    image: automated-code-security-scanner-worker:latest
+    image: ${WORKER_IMAGE:-security-scanner-worker}:${IMAGE_TAG:-latest}
     container_name: scanner-worker
     restart: unless-stopped
     environment:
-      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      DATABASE_URL: ${DATABASE_URL_DOCKER:-${DATABASE_URL:?Set DATABASE_URL or DATABASE_URL_DOCKER in .env}}
       POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
       POSTGRES_PORT: ${POSTGRES_PORT:-5432}
       POSTGRES_USER: ${POSTGRES_USER:-scanner_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-scanner}
-      REDIS_URL: ${REDIS_URL:?Set REDIS_URL in .env}
+      REDIS_URL: ${REDIS_URL_DOCKER:-${REDIS_URL:?Set REDIS_URL or REDIS_URL_DOCKER in .env}}
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
-      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-minio:9000}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT_DOCKER:-${MINIO_ENDPOINT:-minio:9000}}
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
       MINIO_BUCKET: ${MINIO_BUCKET:-security-scanner}
       MINIO_SECURE: ${MINIO_SECURE:-false}
       UPLOAD_DIR: ${UPLOAD_DIR:-/app/uploads}
@@ -132,6 +160,12 @@ services:
     volumes:
       - uploads_data:/app/uploads
       - reports_data:/app/reports
+    healthcheck:
+      test: ["CMD", "python", "-c", "import pathlib; assert 'worker/main.py' in pathlib.Path('/proc/1/cmdline').read_text()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
     depends_on:
       postgres:
         condition: service_healthy
@@ -139,6 +173,8 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
     networks:
       - scanner-network
 

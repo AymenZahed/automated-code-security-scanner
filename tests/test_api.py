@@ -2,7 +2,8 @@
 import io
 import zipfile
 
-import pytest
+from fastapi.testclient import TestClient
+from app.main import app
 
 
 def create_valid_zip(payload_size=1024):
@@ -41,18 +42,21 @@ def test_upload_non_zip(client):
     response = client.post(
         "/scans/upload",
         files={
-            "file": (
-                "test.txt",
-                b"hello",
-                "text/plain"
-            )
+            "file": ("test.txt", b"hello", "text/plain")
         }
     )
 
     assert response.status_code == 400
-    assert response.json()["detail"] == (
-        "Only ZIP files are accepted"
-    )
+    assert response.json()["detail"] == "Only ZIP files are accepted"
+
+
+def create_valid_zip():
+    buffer = io.BytesIO()
+
+    with zipfile.ZipFile(buffer, "w") as z:
+        z.writestr("hello.py", "print('Hello World')")
+
+    return buffer.getvalue()
 
 
 def test_upload_valid_zip(client):
@@ -67,7 +71,7 @@ def test_upload_valid_zip(client):
         }
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 202
     assert response.json()["status"] == "PENDING"
     assert "scan_id" in response.json()
 
@@ -106,10 +110,17 @@ def test_upload_empty_file(client):
     assert response.json()["detail"] == "Empty file"
 
 
-def test_upload_file_under_limit(client):
-    content = create_valid_zip(
-        19 * 1024 * 1024
-    )
+def test_upload_file_under_limit():
+    content = create_valid_zip()
+
+    # Créer un ZIP valide de 19 Mo
+    buffer = io.BytesIO(content)
+
+    with zipfile.ZipFile(buffer, "a") as z:
+        z.writestr(
+            "large_file.txt",
+            b"A" * (19 * 1024 * 1024)
+        )
 
     response = client.post(
         "/scans/upload",
@@ -122,13 +133,21 @@ def test_upload_file_under_limit(client):
         }
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 202
+    assert response.json()["status"] == "PENDING"
 
 
-def test_upload_file_over_limit(client):
-    content = create_valid_zip(
-        21 * 1024 * 1024
-    )
+def test_upload_file_over_limit():
+    content = create_valid_zip()
+
+    # Créer un ZIP valide de plus de 20 Mo
+    buffer = io.BytesIO(content)
+
+    with zipfile.ZipFile(buffer, "a") as z:
+        z.writestr(
+            "large_file.txt",
+            b"A" * (21 * 1024 * 1024)
+        )
 
     response = client.post(
         "/scans/upload",

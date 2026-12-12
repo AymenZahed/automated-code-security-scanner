@@ -226,7 +226,62 @@ The following describes the expected integration workflow between the Security A
 7. The Worker inserts detected findings into PostgreSQL using the corresponding `scan_id`.
 8. The scan status is updated to `COMPLETED` or `FAILED`.
 
-**Integration requirement:** The Security API and Scanning Worker must use the same field names and agree on the meaning and format of `file_path`.
+**Integration requirement:** The Security API and Scanning Worker must use the same field names and agree on the meaning and format of `file_path` (the MinIO object reference, e.g. `scans/<scan_id>.zip`).
+
+### 6.1. Python Database Interface (`app.database` & `app.services.db_service`)
+
+**Session helpers (`app.database`):**
+
+- `get_db()`: FastAPI dependency yielding a SQLAlchemy `Session`.
+- `get_db_session()`: Context manager yielding a SQLAlchemy `Session` for the Worker.
+- `check_db_connection() -> bool`: Runs `SELECT 1` to verify PostgreSQL connectivity.
+
+**CRUD functions (`app.services.db_service`):**
+
+- `create_scan(db, file_name, file_path, scan_id=None, status="PENDING") -> Scan`
+  - Accepts an optional `scan_id` (`UUID | str`) generated before storing the archive in MinIO.
+  - `file_path` stores the unique MinIO object key/reference (1–1024 characters).
+- `get_scan_by_id(db, scan_id) -> Scan | None`
+- `update_scan_status(db, scan_id, status) -> Scan | None`
+  - Allowed statuses: `PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`.
+- `create_finding(db, scan_id, rule_id, severity, message, file_path, line_start) -> Finding`
+- `create_findings_bulk(db, scan_id, findings_data) -> list[Finding]`
+  - Inserts a list of finding dicts (`rule_id`, `severity`, `message`, `file_path`, `line_start`) in a single atomic transaction.
+- `get_findings_by_scan_id(db, scan_id) -> list[Finding]`
+- Errors raise `ValueError` for invalid inputs or `DatabaseOperationError` (after automatic transaction `rollback()`) on SQLAlchemy failures.
+
+> **Important for Bandit integration:** `scanner.findings.severity` enforces lowercase values (`low`, `medium`, `high`, `critical`) and `line_start > 0`. `create_finding` and `create_findings_bulk` automatically normalize severity casing (e.g. `"HIGH"` -> `"high"`), and reject unsupported values with `ValueError`.
+
+### 6.2. Redis Task Queue Contract (`app.services.redis_service`)
+
+- **Stream key:** `QUEUE_NAME` (`SCAN_QUEUE_NAME` environment variable, default: `scan_jobs`).
+- **Consumer group:** `GROUP_NAME` (`SCAN_CONSUMER_GROUP` environment variable, default: `scan_workers`).
+- **Mechanism:** Redis Streams (`XADD` on submission, `XGROUP CREATE` + `XREADGROUP` + `XACK` on consumption).
+- **Connection:** Configured via `REDIS_URL` (or `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_DB`).
+
+**Stream entry fields:**
+
+```json
+{
+  "scan_id": "550e8400-e29b-41d4-a716-446655440000",
+  "object_name": "550e8400-e29b-41d4-a716-446655440000.zip"
+}
+```
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `scan_id` | string (UUID) | Yes | Scan identifier in `scanner.scans`. |
+| `object_name` | string | Yes | MinIO object reference stored in `scanner.scans.file_path`. |
+
+**Queue functions (`app.services.redis_service`):**
+
+- `get_redis_client(socket_timeout=15.0) -> redis.Redis` — Returns a configured Redis client (`decode_responses=True`).
+- `enqueue_scan(scan_id, object_name) -> str` — Used by the API (`POST /scans/upload`) to submit a scan job via `XADD` and return the Redis Stream entry ID.
+- `ensure_consumer_group(queue_name=..., group_name=...)` — Creates the consumer group with `MKSTREAM` (ignoring `BUSYGROUP`).
+- `consume_scan_job(consumer_name="worker-1", block_ms=5000) -> tuple[str, dict[str, str]] | None` — Reads the next entry via `XREADGROUP` or returns `None` on timeout.
+- `ack_scan_job(message_id) -> int` — Acknowledges a processed entry via `XACK`.
+- `ping_redis() -> bool` — Connectivity check.
+- Connection, timeout, authentication, or malformed entry errors raise `QueueOperationError` (subclass of `RuntimeError`).
 
 
 ## 7. Project Files
