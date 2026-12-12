@@ -18,7 +18,8 @@ RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy only the worker source code into the worker image
+# Copy shared application modules and worker source code
+COPY app/ ./app/
 COPY worker/ ./worker/
 RUN chown -R appuser:appgroup /app
 
