@@ -102,7 +102,10 @@ pipeline {
                 sh '''
                     set -eu
                     docker compose -p scanner-test -f docker-compose.test.yml down -v --remove-orphans || true
-                    docker compose -p scanner-test -f docker-compose.test.yml up -d --wait
+                    # Wait only for long-running services. The one-shot MinIO
+                    # initializer is run afterwards so its exit code is checked.
+                    docker compose -p scanner-test -f docker-compose.test.yml up -d --wait postgres-test redis-test minio-test
+                    docker compose -p scanner-test -f docker-compose.test.yml up minio-test-init
                     docker compose -p scanner-test -f docker-compose.test.yml ps
                 '''
             }
