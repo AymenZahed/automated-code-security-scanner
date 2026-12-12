@@ -151,10 +151,13 @@ The virtual environment is removed and recreated so a reused agent does not run 
 
 ```bash
 docker compose -p scanner-test -f docker-compose.test.yml down -v --remove-orphans
-docker compose -p scanner-test -f docker-compose.test.yml up -d --wait
+docker compose -p scanner-test -f docker-compose.test.yml up -d --wait postgres-test redis-test minio-test
+docker compose -p scanner-test -f docker-compose.test.yml up minio-test-init
 ```
 
 This uses a dedicated Compose project named `scanner-test`, separate ports, and separate volumes. It does not touch development containers or development volumes.
+
+The long-running services are started with `--wait`. The one-shot `minio-test-init` service is started separately afterwards, so its exit code is checked explicitly. Waiting on it with `--wait` would make Compose report a failure even when the initializer exits successfully.
 
 ### 5.5 Automated Tests (`dev`, `main`)
 
@@ -224,11 +227,12 @@ These are local test-only credentials. They are not production credentials and a
 ### 6.1 Start the test services
 
 ```bash
-docker compose -p scanner-test -f docker-compose.test.yml up -d --wait
+docker compose -p scanner-test -f docker-compose.test.yml up -d --wait postgres-test redis-test minio-test
+docker compose -p scanner-test -f docker-compose.test.yml up minio-test-init
 docker compose -p scanner-test -f docker-compose.test.yml ps
 ```
 
-`minio-test-init` should exit with code `0` after creating the bucket.
+`minio-test-init` should exit with code `0` after creating the bucket. It is run separately from the `--wait` command because Compose treats a one-shot container that exits as a wait failure, even when the exit code is `0`.
 
 ### 6.2 Configure the test environment
 
