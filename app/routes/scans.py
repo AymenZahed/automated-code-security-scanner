@@ -2,6 +2,7 @@
 from fastapi import APIRouter, UploadFile, File, HTTPException
 from uuid import uuid4, UUID
 from io import BytesIO
+import os
 import zipfile
 
 from sqlalchemy.orm import Session
@@ -23,7 +24,12 @@ router = APIRouter(
     tags=["Scans"]
 )
 
-MAX_FILE_SIZE = 20 * 1024 * 1024  # 20 MB
+try:
+    MAX_UPLOAD_SIZE_MB = int(os.getenv("MAX_UPLOAD_SIZE_MB", "20"))
+except ValueError:
+    MAX_UPLOAD_SIZE_MB = 20
+
+MAX_FILE_SIZE = MAX_UPLOAD_SIZE_MB * 1024 * 1024
 
 
 # ==========================================
@@ -52,7 +58,7 @@ async def upload_project(file: UploadFile = File(...)):
     if len(content) > MAX_FILE_SIZE:
         raise HTTPException(
             status_code=413,
-            detail="File too large. Maximum size is 20 MB"
+            detail=f"File too large. Maximum size is {MAX_UPLOAD_SIZE_MB} MB"
         )
 
     # Validate ZIP archive
