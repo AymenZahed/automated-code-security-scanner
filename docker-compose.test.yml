@@ -1,0 +1,68 @@
+services:
+  postgres-test:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: scanner_test
+      POSTGRES_PASSWORD: test-db-password
+      POSTGRES_DB: scanner_test
+    ports:
+      - "5433:5432"
+    volumes:
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+      - scanner_test_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scanner_test -d scanner_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis-test:
+    image: redis:7-alpine
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - test-redis-password
+    ports:
+      - "6380:6379"
+    volumes:
+      - scanner_test_redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=test-redis-password redis-cli ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio-test:
+    image: pgsty/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: test-minio-password
+    ports:
+      - "9002:9000"
+      - "9003:9001"
+    volumes:
+      - scanner_test_minio:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio-test-init:
+    image: pgsty/minio:latest
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        mc alias set local http://minio-test:9000 minioadmin test-minio-password &&
+        mc mb --ignore-existing local/scanner-test
+    depends_on:
+      minio-test:
+        condition: service_healthy
+
+volumes:
+  scanner_test_postgres:
+  scanner_test_redis:
+  scanner_test_minio:

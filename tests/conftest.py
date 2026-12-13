@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
+import pytest
+
 
 def _rewrite_docker_host(url: str, docker_host: str, local_port: str | None) -> str:
     """Replace a Docker Compose service hostname with 127.0.0.1 for host-side tests."""
@@ -57,3 +59,14 @@ def _configure_local_test_env() -> None:
 
 
 _configure_local_test_env()
+
+
+@pytest.fixture
+def client():
+    """Yield a FastAPI test client bound to the application under test."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app) as test_client:
+        yield test_client

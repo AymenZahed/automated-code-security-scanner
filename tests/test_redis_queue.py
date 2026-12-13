@@ -185,3 +185,118 @@ def test_redis_connection_failure_handling():
             )
     finally:
         unreachable_client.close()
+
+
+def test_pending_message_can_be_reclaimed_by_another_consumer():
+    test_stream = f"test_scan_jobs_pending_{uuid.uuid4()}"
+    test_group = f"test_scan_workers_pending_{uuid.uuid4()}"
+    client = get_redis_client()
+    scan_id = str(uuid.uuid4())
+
+    try:
+        ensure_consumer_group(
+            queue_name=test_stream,
+            group_name=test_group,
+            client=client,
+        )
+        entry_id = enqueue_scan(
+            scan_id=scan_id,
+            object_name=f"{scan_id}.zip",
+            queue_name=test_stream,
+            client=client,
+        )
+
+        consumed = consume_scan_job(
+            consumer_name="worker-that-crashes",
+            block_ms=200,
+            queue_name=test_stream,
+            group_name=test_group,
+            client=client,
+        )
+        assert consumed is not None
+        assert consumed[0] == entry_id
+        assert client.xpending(test_stream, test_group)["pending"] == 1
+
+        claimed = client.xautoclaim(
+            test_stream,
+            test_group,
+            "recovery-worker",
+            min_idle_time=0,
+            start_id="0-0",
+            count=1,
+        )
+        assert claimed[1], "expected the pending message to be reclaimed"
+
+        recovered_id, recovered_data = claimed[1][0]
+        assert recovered_id == entry_id
+        assert recovered_data["scan_id"] == scan_id
+
+        assert (
+            ack_scan_job(
+                recovered_id,
+                queue_name=test_stream,
+                group_name=test_group,
+                client=client,
+            )
+            == 1
+        )
+        assert client.xpending(test_stream, test_group)["pending"] == 0
+    finally:
+        client.delete(test_stream)
+        client.close()
+
+
+def test_multiple_consumers_receive_distinct_jobs():
+    test_stream = f"test_scan_jobs_multi_{uuid.uuid4()}"
+    test_group = f"test_scan_workers_multi_{uuid.uuid4()}"
+    client = get_redis_client()
+    scan_ids = [str(uuid.uuid4()), str(uuid.uuid4())]
+
+    try:
+        ensure_consumer_group(
+            queue_name=test_stream,
+            group_name=test_group,
+            client=client,
+        )
+        for scan_id in scan_ids:
+            enqueue_scan(
+                scan_id=scan_id,
+                object_name=f"{scan_id}.zip",
+                queue_name=test_stream,
+                client=client,
+            )
+
+        first = consume_scan_job(
+            consumer_name="worker-1",
+            block_ms=200,
+            queue_name=test_stream,
+            group_name=test_group,
+            client=client,
+        )
+        second = consume_scan_job(
+            consumer_name="worker-2",
+            block_ms=200,
+            queue_name=test_stream,
+            group_name=test_group,
+            client=client,
+        )
+
+        assert first is not None and second is not None
+        assert {first[1]["scan_id"], second[1]["scan_id"]} == set(scan_ids)
+        assert first[0] != second[0]
+
+        for message_id in (first[0], second[0]):
+            assert (
+                ack_scan_job(
+                    message_id,
+                    queue_name=test_stream,
+                    group_name=test_group,
+                    client=client,
+                )
+                == 1
+            )
+
+        assert client.xpending(test_stream, test_group)["pending"] == 0
+    finally:
+        client.delete(test_stream)
+        client.close()
