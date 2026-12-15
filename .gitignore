@@ -252,3 +252,5 @@ __pycache__/
 
 # Uploaded files
 uploads/
+# Kubernetes secrets
+kubernetes/config/secrets.yaml

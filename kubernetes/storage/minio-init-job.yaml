@@ -1,0 +1,48 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: minio-init
+  namespace: scanner
+  labels:
+    app: minio-init
+spec:
+  backoffLimit: 5
+  template:
+    metadata:
+      labels:
+        app: minio-init
+    spec:
+      containers:
+        - name: minio-init
+          image: pgsty/minio:latest
+          imagePullPolicy: IfNotPresent
+          command: 
+            - /bin/sh
+            - -c
+          args:
+            - |
+              until mc alias set local http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"; do
+                echo "Waiting for MinIO..."
+                sleep 3
+              done
+
+              mc mb --ignore-existing "local/$MINIO_BUCKET"
+
+              echo "MinIO bucket initialized successfully."
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom:
+                secretKeyRef:
+                  name: scanner-secrets
+                  key: MINIO_ROOT_USER
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: scanner-secrets
+                  key: MINIO_ROOT_PASSWORD
+            - name: MINIO_BUCKET
+              valueFrom:
+                configMapKeyRef:
+                  name: scanner-configmap
+                  key: MINIO_BUCKET
+      restartPolicy: OnFailure
