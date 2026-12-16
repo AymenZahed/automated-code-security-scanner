@@ -7,50 +7,54 @@ The Automated Code Security Scanner is a system designed to receive source-code 
 The application is composed of:
 
 - **FastAPI:** REST API and scan coordination.
-- **PostgreSQL:** persistent storage for scans and findings.
-- **MinIO:** object storage for uploaded ZIP archives.
-- **Redis:** asynchronous job queue using Redis Streams.
-- **Worker:** background processing and Bandit security analysis.
+- **PostgreSQL:** Persistent storage for scans and findings.
+- **MinIO:** Object storage for uploaded ZIP archives.
+- **Redis:** Asynchronous job queue using Redis Streams.
+- **Worker:** Background processing and Bandit security analysis.
 
 Docker Compose manages the application services.
 
 ## 2. High-Level Architecture
 
 ```text
-                    +----------------------+
-                    |   Client / Frontend  |
-                    +----------+-----------+
-                               |
-                         HTTP REST API
-                               |
-                    +----------v-----------+
-                    |    FastAPI Backend   |
-                    | - Upload validation  |
-                    | - Scan management    |
-                    +---+---------+----+---+
-                        |         |    |
-                        v         v    v
-                   PostgreSQL   MinIO  Redis
-                   Scan data    ZIP    Stream
-                   Findings     files  scan_jobs
-                                  |       |
-                                  |       v
-                                  |   +---+-----------+
-                                  +-->|    Worker     |
-                                      | - Download ZIP|
-                                      | - Run Bandit  |
-                                      | - Save results|
-                                      +-------+-------+
-                                              |
-                                              v
-                                         PostgreSQL
+                   +----------------------+
+                   |   Client / Frontend  |
+                   +----------+-----------+
+                              |
+                        HTTP REST API
+                              |
+                   +----------v-----------+
+                   |    FastAPI Backend   |
+                   | - Upload validation  |
+                   | - Scan management    |
+                   | - Report downloads   |
+                   +---+---------+----+---+
+                       |         |    |
+                       v         v    v
+                  PostgreSQL   MinIO  Redis
+                  Scan data    ZIP    Stream
+                  Findings     files  scan_jobs
+                                 |       |
+                                 |       v
+                                 |   +---+-----------+
+                                 +-->|    Worker     |
+                                     | - Download ZIP|
+                                     | - Run Bandit  |
+                                     | - Save results|
+                                     +-------+-------+
+                                             |
+                                             v
+                                        PostgreSQL
+
+                   FastAPI generates JSON and PDF
+                   reports from PostgreSQL records.
 ```
 
 ## 3. Main Components and Responsibilities
 
 ### 3.1 FastAPI Backend
 
-The FastAPI backend exposes the REST API and coordinates scan creation.
+The FastAPI backend exposes the REST API and coordinates scan creation and report downloads.
 
 Responsibilities:
 
@@ -60,6 +64,8 @@ Responsibilities:
 - Store uploaded archives in MinIO.
 - Create scan records in PostgreSQL.
 - Enqueue scan jobs in Redis.
+- Retrieve scan information and findings.
+- Generate and provide downloadable JSON and PDF reports.
 - Return appropriate HTTP responses and errors.
 
 The backend delegates security analysis to the Worker.
@@ -70,8 +76,8 @@ PostgreSQL stores persistent application data.
 
 Main tables:
 
-- `scanner.scans`: scan metadata, file information, status, and creation date.
-- `scanner.findings`: security findings associated with scans.
+- `scanner.scans`: Scan metadata, file information, status, and creation date.
+- `scanner.findings`: Security findings associated with scans.
 
 A scan can have zero or multiple findings.
 
@@ -138,6 +144,7 @@ The Worker processes scans independently of HTTP requests.
 9. The Worker runs Bandit to analyze Python source files.
 10. The Worker saves detected findings in PostgreSQL.
 11. The Worker updates the scan status to `COMPLETED` or `FAILED`.
+12. The client can retrieve scan information, findings, and downloadable reports through the REST API.
 
 ## 5. REST API
 
@@ -182,30 +189,174 @@ Example response:
 }
 ```
 
-### 5.3 Planned Endpoints
+### 5.3 Retrieve Scan Information
 
-The following endpoints are part of the planned API interface and must be verified against the implementation before being considered available.
+**Endpoint:** `GET /scans/{scan_id}`
 
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | `/scans/{scan_id}` | Retrieve scan information and status |
-| GET | `/scans/{scan_id}/findings` | Retrieve findings for a scan |
+Retrieves information about a specific scan, including its ID, filename, status, and creation timestamp.
+
+Example request:
+
+```bash
+curl http://localhost:8000/scans/{scan_id}
+```
+
+Possible responses:
+
+- `200 OK`: Scan information retrieved successfully.
+- `404 Not Found`: Scan does not exist or the identifier is not found.
+- `422 Unprocessable Entity`: Invalid UUID format.
+
+### 5.4 Retrieve Scan Findings
+
+**Endpoint:** `GET /scans/{scan_id}/findings`
+
+Retrieves the security findings associated with a specific scan.
+
+Finding information includes:
+
+- Rule ID.
+- Severity.
+- Message.
+- File path.
+- Line number.
+
+Example request:
+
+```bash
+curl http://localhost:8000/scans/{scan_id}/findings
+```
+
+Possible responses:
+
+- `200 OK`: Findings retrieved successfully. An empty list is returned if no findings exist.
+- `404 Not Found`: Scan does not exist.
+- `422 Unprocessable Entity`: Invalid UUID format.
+
+### 5.5 Download Security Scan Reports
+
+The application provides two downloadable report formats: JSON and PDF.
+
+Reports are generated using existing scan and finding records stored in PostgreSQL. They do not create duplicate scan or finding records.
+
+Reports are available only when the scan status is `COMPLETED`.
+
+#### 5.5.1 Download JSON Report
+
+**Endpoint:** `GET /scans/{scan_id}/report/json`
+
+Generates and downloads a JSON report containing:
+
+- Scan ID.
+- Filename.
+- Scan status.
+- Creation timestamp.
+- Total number of findings.
+- Finding details:
+  - Rule ID.
+  - Severity.
+  - Message.
+  - File path.
+  - Line number.
+
+Example request:
+
+```bash
+curl -X GET \
+  http://localhost:8000/scans/{scan_id}/report/json \
+  -o scan-report.json
+```
+
+Example JSON response:
+
+```json
+{
+  "scan_id": "generated-uuid",
+  "filename": "project.zip",
+  "status": "COMPLETED",
+  "created_at": "2026-12-16T10:30:00+00:00",
+  "total_findings": 1,
+  "findings": [
+    {
+      "rule_id": "B101",
+      "severity": "HIGH",
+      "message": "Example security finding",
+      "file_path": "src/example.py",
+      "line_number": 15
+    }
+  ]
+}
+```
+
+If no findings are detected, the report contains:
+
+```json
+{
+  "total_findings": 0,
+  "findings": []
+}
+```
+
+The response uses the `application/json` content type and is provided as a downloadable attachment.
+
+#### 5.5.2 Download PDF Report
+
+**Endpoint:** `GET /scans/{scan_id}/report/pdf`
+
+Generates and downloads a readable PDF report containing:
+
+- Scan information.
+- Filename and scan status.
+- Creation timestamp.
+- Total number of findings.
+- Severity summary for critical, high, medium, and low findings.
+- Detailed information about each finding.
+
+If no findings are detected, the PDF displays:
+
+`No security findings were detected.`
+
+Example request:
+
+```bash
+curl -X GET \
+  http://localhost:8000/scans/{scan_id}/report/pdf \
+  -o scan-report.pdf
+```
+
+The response uses the `application/pdf` content type and is provided as a downloadable attachment.
+
+#### 5.5.3 Report Endpoint Responses and Errors
+
+| HTTP Status | Description |
+|---|---|
+| `200 OK` | Report generated and downloaded successfully. |
+| `404 Not Found` | The requested scan does not exist. |
+| `409 Conflict` | Report is not available because the scan is not completed. |
+| `422 Unprocessable Entity` | Invalid scan UUID format. |
+
+The report endpoints use the following content types:
+
+- JSON report: `application/json`
+- PDF report: `application/pdf`
+
+Both endpoints retrieve findings belonging to the requested scan.
 
 ## 6. Scan Status Lifecycle
 
 | Status | Meaning |
 |---|---|
-| `PENDING` | Scan created and waiting for processing |
-| `PROCESSING` | Worker is analyzing the source code |
-| `COMPLETED` | Analysis completed successfully |
-| `FAILED` | Analysis could not be completed |
+| `PENDING` | Scan created and waiting for processing. |
+| `PROCESSING` | Worker is analyzing the source code. |
+| `COMPLETED` | Analysis completed successfully. |
+| `FAILED` | Analysis could not be completed. |
 
 Typical lifecycle:
 
 ```text
 PENDING ---> PROCESSING ---> COMPLETED
-                  |
-                  +--------> FAILED
+                 |
+                 +--------> FAILED
 ```
 
 ## 7. Project Directory Structure
@@ -230,7 +381,8 @@ automated-code-security-scanner/
 |   └── services/
 |       ├── __init__.py
 |       ├── minio_service.py
-|       └── redis_service.py
+|       ├── redis_service.py
+|       └── report_service.py
 |
 ├── worker/
 |   ├── Dockerfile
@@ -238,7 +390,8 @@ automated-code-security-scanner/
 |
 ├── tests/
 |   ├── __init__.py
-|   └── test_api.py
+|   ├── test_api.py
+|   └── test_reports.py
 |
 ├── docs/
 |   ├── backend/
@@ -272,14 +425,14 @@ The real `.env` file contains local configuration and secrets. It must never be 
 
 ## 9. Development Responsibilities
 
-- **Backend:** REST API, upload validation, scan creation, and service coordination.
-- **Worker:** asynchronous security analysis and result persistence.
+- **Backend:** REST API, upload validation, scan creation, scan retrieval, and report generation.
+- **Worker:** Asynchronous security analysis and result persistence.
 - **Infrastructure:** Docker Compose and service configuration.
-- **Database:** scan and finding data models.
-- **Frontend/client:** upload interaction and scan result presentation.
+- **Database:** Scan and finding data models.
+- **Frontend/client:** Upload interaction and scan result presentation.
 
 ## 10. Conclusion
 
-The architecture separates API request handling, file storage, task queuing, background security analysis, and persistent data storage.
+The architecture separates API request handling, file storage, task queuing, background security analysis, persistent data storage, and report generation.
 
-This design allows the backend and Worker to operate independently and provides a foundation for future improvements.
+This design allows the backend and Worker to operate independently while providing clients with access to scan information, security findings, and downloadable JSON and PDF reports.
