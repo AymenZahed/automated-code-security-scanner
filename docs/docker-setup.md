@@ -181,10 +181,14 @@ docker compose pull && docker compose up -d --no-build
 
 ```yaml
 image: ghcr.io/aymenzahed/security-scanner-api:main
-imagePullPolicy: IfNotPresent
+imagePullPolicy: Always
 ```
 
-To deploy an exact, immutable build:
+`main` is a **movable** tag, so `imagePullPolicy` must be `Always`. With `IfNotPresent` a node could keep
+running a cached, outdated image instead of the freshly published build.
+
+To deploy an exact, immutable build, pin the commit SHA — an immutable tag never changes, so `IfNotPresent`
+becomes correct (and faster) once pinned:
 
 ```bash
 SHA=$(git rev-parse HEAD)
@@ -205,7 +209,7 @@ kubectl -n scanner set image deploy/scanner-worker worker=ghcr.io/aymenzahed/sec
 | Restart policy | `restart: unless-stopped` on every long-running service; `restart: "no"` for the one-shot `minio-init` |
 | Resource limits | `mem_limit`/`cpus` per service: api `768m`/`1.0`, worker `768m`/`1.0`, postgres `512m`/`1.0`, redis `256m`/`0.5`, minio `512m`/`1.0` |
 | Privilege escalation | `security_opt: no-new-privileges:true` on `api` and `worker`, which also run as non-root |
-| Pinned supporting images | `postgres:16.16-alpine`, `redis:7.4.12-alpine`, `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` (same pin in `docker-compose.test.yml`) |
+| Pinned supporting images | `postgres:16.16-alpine`, `redis:7.4.12-alpine`, `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` — **identical pins in both `docker-compose.yml` and `docker-compose.test.yml`**, no floating `postgres:16-alpine` / `redis:7-alpine` tags anywhere |
 
 Bump the supporting pins deliberately (one at a time, then re-run section 8) instead of moving to `latest`.
 

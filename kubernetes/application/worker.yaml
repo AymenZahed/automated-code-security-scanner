@@ -19,10 +19,12 @@ spec:
       containers:
         - name: worker
           # Published by the Jenkins "Push Images to GHCR" stage.
-          # `main` is the movable branch tag; for a release pin the immutable commit SHA:
+          # `main` is a movable tag, so imagePullPolicy must be Always to guarantee the
+          # freshly published build is pulled instead of a cached, outdated one.
+          # To deploy an immutable build instead, pin the commit SHA (IfNotPresent is then correct):
           #   kubectl -n scanner set image deploy/scanner-worker worker=ghcr.io/aymenzahed/security-scanner-worker:<git-sha>
           image: ghcr.io/aymenzahed/security-scanner-worker:main
-          imagePullPolicy: IfNotPresent
+          imagePullPolicy: Always
 
           envFrom:
             - configMapRef:

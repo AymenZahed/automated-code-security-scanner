@@ -240,6 +240,9 @@ The isolated test stack is defined in `docker-compose.test.yml`:
 
 These are local test-only credentials. They are not production credentials and are not used for GHCR.
 
+The support images are pinned to the same versions as `docker-compose.yml` — `postgres:16.16-alpine`,
+`redis:7.4.12-alpine` and `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` — so CI never depends on a floating tag.
+
 ### 6.1 Start the test services
 
 ```bash
@@ -327,7 +330,7 @@ docker manifest inspect ghcr.io/<owner>/security-scanner-api:<git-sha>
 
 The package can also be inspected in the GitHub repository's **Packages** section. If a package is private, the pulling user or cluster needs appropriate package read access.
 
-The pipeline does not push a `latest` tag. Releases and pinned deployments must reference the immutable commit SHA; only the Kubernetes manifests use the movable `main` branch tag, and it can be replaced at any time with `kubectl set image ...=<git-sha>`.
+The pipeline does not push a `latest` tag. Releases and pinned deployments must reference the immutable commit SHA; only the Kubernetes manifests use the movable `main` branch tag (with `imagePullPolicy: Always` so a cached image is never reused), and it can be replaced at any time with `kubectl set image ...=<git-sha>`.
 
 ---
 

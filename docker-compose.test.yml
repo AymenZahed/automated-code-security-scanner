@@ -1,6 +1,7 @@
 services:
   postgres-test:
-    image: postgres:16-alpine
+    # Pinned to the same minor release as docker-compose.yml (no floating major tag).
+    image: postgres:16.16-alpine
     environment:
       POSTGRES_USER: scanner_test
       POSTGRES_PASSWORD: test-db-password
@@ -17,7 +18,8 @@ services:
       retries: 10
 
   redis-test:
-    image: redis:7-alpine
+    # Pinned to the same patch release as docker-compose.yml (no floating major tag).
+    image: redis:7.4.12-alpine
     command:
       - redis-server
       - --appendonly
