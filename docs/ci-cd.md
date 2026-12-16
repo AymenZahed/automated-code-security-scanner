@@ -186,21 +186,29 @@ The policy is **medium or higher severity** and **medium or higher confidence**.
 ### 5.7 Build API Image (`dev`, `main`, `feat/Automated-Testing`)
 
 ```bash
-docker build -f api/Dockerfile -t security-scanner-api:<git-sha> .
+docker build -f api/Dockerfile \
+    --build-arg GIT_COMMIT=<git-sha> \
+    --build-arg BUILD_DATE=<iso8601> \
+    -t security-scanner-api:<git-sha> .
 ```
+
+The build args are written into the OCI label `org.opencontainers.image.revision`, which makes every image traceable back to its commit.
 
 ### 5.8 Build Worker Image (`dev`, `main`, `feat/Automated-Testing`)
 
 ```bash
-docker build -f worker/Dockerfile -t security-scanner-worker:<git-sha> .
+docker build -f worker/Dockerfile \
+    --build-arg GIT_COMMIT=<git-sha> \
+    --build-arg BUILD_DATE=<iso8601> \
+    -t security-scanner-worker:<git-sha> .
 ```
 
 ### 5.9 Push Images to GHCR (`main` only)
 
-The stage authenticates with the `ghcr-credentials` credential and pushes:
+The stage authenticates with the `ghcr-credentials` credential and pushes, for **both** images with the same tag:
 
-- `ghcr.io/<owner>/security-scanner-api:<git-sha>`
-- `ghcr.io/<owner>/security-scanner-worker:<git-sha>`
+- `ghcr.io/<owner>/security-scanner-api:<git-sha>` / `ghcr.io/<owner>/security-scanner-worker:<git-sha>` — immutable commit SHA, the reference for releases
+- `ghcr.io/<owner>/security-scanner-api:main` / `ghcr.io/<owner>/security-scanner-worker:main` — movable branch tag, consumed by `kubernetes/application/*.yaml` so a cluster can pull a published image without editing YAML
 
 It runs only after checkout, dependency installation, tests, Bandit, and both image builds succeed. The token is passed to `docker login` through standard input and is not printed.
 
@@ -231,6 +239,9 @@ The isolated test stack is defined in `docker-compose.test.yml`:
 | MinIO | `9002` (API), `9003` (console) | `minioadmin` / `test-minio-password` | `scanner-test` |
 
 These are local test-only credentials. They are not production credentials and are not used for GHCR.
+
+The support images are pinned to the same versions as `docker-compose.yml` — `postgres:16.16-alpine`,
+`redis:7.4.12-alpine` and `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` — so CI never depends on a floating tag.
 
 ### 6.1 Start the test services
 
@@ -319,7 +330,7 @@ docker manifest inspect ghcr.io/<owner>/security-scanner-api:<git-sha>
 
 The package can also be inspected in the GitHub repository's **Packages** section. If a package is private, the pulling user or cluster needs appropriate package read access.
 
-The pipeline does not push a `latest` tag. Consumers should reference the immutable commit SHA.
+The pipeline does not push a `latest` tag. Releases and pinned deployments must reference the immutable commit SHA; only the Kubernetes manifests use the movable `main` branch tag (with `imagePullPolicy: Always` so a cached image is never reused), and it can be replaced at any time with `kubectl set image ...=<git-sha>`.
 
 ---
 
