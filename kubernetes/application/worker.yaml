@@ -18,8 +18,11 @@ spec:
     spec:
       containers:
         - name: worker
-          image: security-scanner-worker:dev
-          imagePullPolicy: Never
+          # Published by the Jenkins "Push Images to GHCR" stage.
+          # `main` is the movable branch tag; for a release pin the immutable commit SHA:
+          #   kubectl -n scanner set image deploy/scanner-worker worker=ghcr.io/aymenzahed/security-scanner-worker:<git-sha>
+          image: ghcr.io/aymenzahed/security-scanner-worker:main
+          imagePullPolicy: IfNotPresent
 
           envFrom:
             - configMapRef:

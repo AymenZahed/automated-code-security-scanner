@@ -171,7 +171,10 @@ pipeline {
             steps {
                 sh '''
                     set -eu
-                    docker build -f api/Dockerfile -t "$API_IMAGE:$IMAGE_TAG" .
+                    docker build -f api/Dockerfile \
+                        --build-arg GIT_COMMIT="$IMAGE_TAG" \
+                        --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                        -t "$API_IMAGE:$IMAGE_TAG" .
                     docker image inspect "$API_IMAGE:$IMAGE_TAG" > /dev/null
                 '''
             }
@@ -188,7 +191,10 @@ pipeline {
             steps {
                 sh '''
                     set -eu
-                    docker build -f worker/Dockerfile -t "$WORKER_IMAGE:$IMAGE_TAG" .
+                    docker build -f worker/Dockerfile \
+                        --build-arg GIT_COMMIT="$IMAGE_TAG" \
+                        --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                        -t "$WORKER_IMAGE:$IMAGE_TAG" .
                     docker image inspect "$WORKER_IMAGE:$IMAGE_TAG" > /dev/null
                 '''
             }
@@ -214,11 +220,18 @@ pipeline {
 
                             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
+                            # Immutable tag: full Git commit SHA (primary reference for releases).
                             docker tag "$API_IMAGE:$IMAGE_TAG" "$API_REMOTE:$IMAGE_TAG"
                             docker tag "$WORKER_IMAGE:$IMAGE_TAG" "$WORKER_REMOTE:$IMAGE_TAG"
-
                             docker push "$API_REMOTE:$IMAGE_TAG"
                             docker push "$WORKER_REMOTE:$IMAGE_TAG"
+
+                            # Movable branch tag: consumed by the Kubernetes manifests so a
+                            # deployment can pull a published image without editing YAML.
+                            docker tag "$API_IMAGE:$IMAGE_TAG" "$API_REMOTE:$BRANCH_NAME"
+                            docker tag "$WORKER_IMAGE:$IMAGE_TAG" "$WORKER_REMOTE:$BRANCH_NAME"
+                            docker push "$API_REMOTE:$BRANCH_NAME"
+                            docker push "$WORKER_REMOTE:$BRANCH_NAME"
                         '''
                     }
                 }

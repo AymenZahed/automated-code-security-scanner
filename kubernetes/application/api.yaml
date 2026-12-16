@@ -18,8 +18,11 @@ spec:
     spec:
       containers:
         - name: api
-          image: security-scanner-api:dev
-          imagePullPolicy: Never
+          # Published by the Jenkins "Push Images to GHCR" stage.
+          # `main` is the movable branch tag; for a release pin the immutable commit SHA:
+          #   kubectl -n scanner set image deploy/scanner-api api=ghcr.io/aymenzahed/security-scanner-api:<git-sha>
+          image: ghcr.io/aymenzahed/security-scanner-api:main
+          imagePullPolicy: IfNotPresent
 
           ports:
             - name: http
