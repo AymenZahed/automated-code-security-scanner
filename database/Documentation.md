@@ -283,6 +283,34 @@ The following describes the expected integration workflow between the Security A
 - `ping_redis() -> bool` — Connectivity check.
 - Connection, timeout, authentication, or malformed entry errors raise `QueueOperationError` (subclass of `RuntimeError`).
 
+### 6.3. Worker Recovery, Retries, and Dead-Letter Queue (DLQ)
+
+The scanning worker (`worker/main.py`) processes Redis Stream entries from `QUEUE_NAME` (`scan_jobs`) inside consumer group `GROUP_NAME` (`scan_workers`) with at-least-once delivery guarantees:
+
+- **Acknowledgment (`XACK`)**: A job is acknowledged **only** after `process_scan` completes, findings are persisted (replacing any previous findings for that `scan_id` to prevent duplicates), and the scan status is committed as `COMPLETED`.
+- **Pending Job Recovery (`XAUTOCLAIM`)**: Before reading new jobs with `XREADGROUP`, the worker runs `XAUTOCLAIM` (`min_idle_time=PENDING_MIN_IDLE_TIME`, default `600000` ms / 10 minutes). If a previous worker Pod crashed or restarted before calling `XACK`, another worker claims and reprocesses the abandoned pending entry.
+- **Retry Policy (`MAX_RETRIES = 3`)**: When `process_scan` raises an exception, `handle_failed_job` checks `attempts` (default `"0"`):
+  - If `attempts < MAX_RETRIES`, a new entry is added to `scan_jobs` with `attempts` incremented by 1 and the old entry is acknowledged (`XACK`) inside a Redis transaction (`pipeline(transaction=True)`). The scan remains in `PROCESSING` until retried.
+- **Dead-Letter Queue (`DLQ_NAME = "scan_jobs_dlq"`)**:
+  - **Purpose**: Prevents permanently failing jobs (corrupted archives, missing MinIO objects, repeated scanner crashes) from looping infinitely or blocking the consumer group's `XPENDING` list.
+  - Once `attempts >= MAX_RETRIES`, `handle_failed_job` atomically writes the job metadata (`scan_id`, `object_name`, `attempts`, truncated `error`, `failed_at`) to the `scan_jobs_dlq` stream and acknowledges (`XACK`) the original entry in `scan_jobs`.
+  - Immediately after moving the job to `scan_jobs_dlq`, `mark_scan_failed` updates the scan record in PostgreSQL to `FAILED`.
+- **Connection Recovery**: On `redis.RedisError`, the worker closes the stale Redis client, waits 5 seconds, and creates a fresh client via `get_redis_client()` so it recovers cleanly when the Redis Pod restarts.
+
+### 6.4. Kubernetes Database Initialization and Persistence
+
+Kubernetes manifests under `kubernetes/` configure persistent storage and reproducible schema initialization:
+
+- **Persistent Storage (`ReadWriteOnce` PVCs)**:
+  - `kubernetes/database/postgres-pvc.yaml` (`postgres-pvc`, `1Gi`) mounts at `/var/lib/postgresql/data` in `postgres`.
+  - `kubernetes/database/redis-pvc.yaml` (`redis-pvc`, `1Gi`) mounts at `/data` in `redis` with `--appendonly yes` (AOF persistence).
+  - Both Deployments use `strategy: type: Recreate` so a restarting Pod releases its `ReadWriteOnce` PVC before the replacement Pod mounts it.
+- **Reproducible Schema Initialization (`postgres-init`)**:
+  - `kubernetes/database/schema-configmap.yaml` (`postgres-schema` ConfigMap) stores the idempotent DDL (`CREATE SCHEMA IF NOT EXISTS`, `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`).
+  - `kubernetes/database/postgres-init.yaml` runs a Kubernetes `Job` that waits for `pg_isready` and applies `/schema/schema.sql` with `psql -v ON_ERROR_STOP=1`.
+- **Environment Configuration**:
+  - Kubernetes Pods receive `POSTGRES_*` and `REDIS_*` from `scanner-configmap` (`kubernetes/config/configmap.yaml`) and `scanner-secrets` (`kubernetes/config/secrets.yaml`), without requiring `DATABASE_URL` or `REDIS_URL`. Both `app/database.py` and `app/services/redis_service.py` build connection URLs dynamically from those variables.
+
 
 ## 7. Project Files
 

@@ -16,9 +16,9 @@ import redis
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import SessionLocal
-from app.models import Scan, Finding
+from app.models import Finding, Scan, VALID_FINDING_SEVERITIES
 from app.services.minio_service import download_file
-from app.services.redis_service import get_redis_client, QUEUE_NAME
+from app.services.redis_service import GROUP_NAME, QUEUE_NAME, get_redis_client
 
 
 logging.basicConfig(
@@ -26,7 +26,6 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(message)s",
 )
 
-GROUP_NAME = "scan_workers"
 CONSUMER_NAME = f"{socket.gethostname()}-{os.getpid()}"
 
 # Retry configuration
@@ -131,7 +130,9 @@ def process_scan(scan_id, object_name):
         ).delete(synchronize_session=False)
 
         for item in results:
-            severity = item["issue_severity"].lower()
+            severity = str(item.get("issue_severity") or "low").strip().lower()
+            if severity not in VALID_FINDING_SEVERITIES:
+                severity = "low"
 
             db.add(
                 Finding(
@@ -321,6 +322,17 @@ def main():
 
                     for _, entries in messages:
                         for message_id, data in entries:
+                            if (
+                                not isinstance(data, dict)
+                                or not data.get("scan_id")
+                                or not data.get("object_name")
+                            ):
+                                logging.error(
+                                    "Malformed or empty job %s; acknowledging to prevent pending deadlock",
+                                    message_id,
+                                )
+                                client.xack(QUEUE_NAME, GROUP_NAME, message_id)
+                                continue
 
                             try:
                                 process_scan(
@@ -359,8 +371,13 @@ def main():
                     "Redis connection/read error. "
                     "Retrying in 5 seconds..."
                 )
+                try:
+                    client.close()
+                except Exception:
+                    pass
 
                 time.sleep(5)
+                client = get_redis_client()
 
     finally:
         client.close()
