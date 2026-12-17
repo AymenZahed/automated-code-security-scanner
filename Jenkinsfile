@@ -97,25 +97,23 @@ pipeline {
             }
         }
 
-        stage('Deploy to Kubernetes') {
-    when {
-        branch 'main'
-    }
+        stage('Test Kubernetes Connection') {
     steps {
         withCredentials([
             file(credentialsId: 'kubernetes-config',
                  variable: 'KUBECONFIG')
         ]) {
             sh '''
-                kubectl set image deployment/scanner-api \
-                  api=ghcr.io/aymenzahed/security-scanner-api:${IMAGE_TAG} \
-                  -n scanner
+                echo "Testing Kubernetes connection..."
+                kubectl get deployments -n scanner
 
-                kubectl set image deployment/scanner-worker \
-                  worker=ghcr.io/aymenzahed/security-scanner-worker:${IMAGE_TAG} \
-                  -n scanner
+                echo "Checking deployment permissions..."
+                kubectl auth can-i patch deployments -n scanner
 
+                echo "Checking API rollout..."
                 kubectl rollout status deployment/scanner-api -n scanner
+
+                echo "Checking Worker rollout..."
                 kubectl rollout status deployment/scanner-worker -n scanner
             '''
         }
