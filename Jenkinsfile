@@ -97,6 +97,31 @@ pipeline {
             }
         }
 
+        stage('Deploy to Kubernetes') {
+    when {
+        branch 'main'
+    }
+    steps {
+        withCredentials([
+            file(credentialsId: 'kubernetes-config',
+                 variable: 'KUBECONFIG')
+        ]) {
+            sh '''
+                kubectl set image deployment/scanner-api \
+                  api=ghcr.io/aymenzahed/security-scanner-api:${IMAGE_TAG} \
+                  -n scanner
+
+                kubectl set image deployment/scanner-worker \
+                  worker=ghcr.io/aymenzahed/security-scanner-worker:${IMAGE_TAG} \
+                  -n scanner
+
+                kubectl rollout status deployment/scanner-api -n scanner
+                kubectl rollout status deployment/scanner-worker -n scanner
+            '''
+        }
+    }
+}
+
         stage('Start Isolated Test Services') {
             when {
                 anyOf {
