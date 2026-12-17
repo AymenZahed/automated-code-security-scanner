@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -6,9 +7,6 @@ pipeline {
         timestamps()
         timeout(time: 45, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '20'))
-        // The isolated test stack uses fixed host ports. Serialize every build
-        // that may touch the stack, including dev, main, and the temporary
-        // feature branch, across all Multibranch jobs.
         disableConcurrentBuilds()
         lock('scanner-test-stack')
     }
@@ -17,38 +15,43 @@ pipeline {
         string(
             name: 'GHCR_CREDENTIALS_ID',
             defaultValue: 'ghcr-credentials',
-            description: 'Jenkins username/password credential for ghcr.io (main branch only).'
+            description: 'Jenkins GHCR credentials ID'
         )
+
         string(
             name: 'GHCR_OWNER',
             defaultValue: 'aymenzahed',
-            description: 'Lowercase GitHub owner or organization used as the GHCR namespace.'
+            description: 'GitHub username or organization'
         )
+
         booleanParam(
             name: 'DEPLOY_ENABLED',
             defaultValue: false,
-            description: 'Reserved for the Kubernetes deployment stage (Student 5). Keep disabled for now.'
+            description: 'Enable Kubernetes deployment on main only'
         )
     }
 
     environment {
         VENV = '.venv'
         PYTHON = 'python3.12'
+
         API_IMAGE = 'security-scanner-api'
         WORKER_IMAGE = 'security-scanner-worker'
 
-        // Isolated test services from docker-compose.test.yml.
-        // These are local test-only credentials, never production secrets.
+        TEST_COMPOSE = 'docker-compose.test.yml'
+
         POSTGRES_HOST = '127.0.0.1'
         POSTGRES_PORT = '5433'
         POSTGRES_USER = 'scanner_test'
         POSTGRES_PASSWORD = 'test-db-password'
         POSTGRES_DB = 'scanner_test'
         DATABASE_URL = 'postgresql://scanner_test:test-db-password@127.0.0.1:5433/scanner_test'
+
         REDIS_HOST = '127.0.0.1'
         REDIS_PORT = '6380'
         REDIS_PASSWORD = 'test-redis-password'
         REDIS_URL = 'redis://:test-redis-password@127.0.0.1:6380/0'
+
         MINIO_ENDPOINT = '127.0.0.1:9002'
         MINIO_ROOT_USER = 'minioadmin'
         MINIO_ROOT_PASSWORD = 'test-minio-password'
@@ -57,9 +60,10 @@ pipeline {
     }
 
     stages {
+
         stage('Checkout') {
             steps {
-                echo 'Checking out source code from GitHub...'
+                echo 'Checking out source code...'
                 checkout scm
                 sh 'git log -1 --oneline'
             }
@@ -69,99 +73,69 @@ pipeline {
             steps {
                 script {
                     env.IMAGE_TAG = sh(
-                        returnStdout: true,
-                        script: 'git rev-parse HEAD'
+                        script: 'git rev-parse HEAD',
+                        returnStdout: true
                     ).trim()
-                    echo "Docker image tag (Git commit SHA): ${env.IMAGE_TAG}"
                 }
+
+                echo "Docker image tag: ${IMAGE_TAG}"
             }
         }
 
         stage('Install Dependencies') {
-            when {
-                anyOf {
-                    branch 'dev'
-                    branch 'main'
-                    branch 'feat/Automated-Testing'
-                }
-            }
             steps {
                 sh '''
-                    set -eu
-                    "$PYTHON" --version
-                    rm -rf "$VENV"
-                    "$PYTHON" -m venv "$VENV"
-                    "$VENV/bin/python" -m pip install --upgrade pip
-                    "$VENV/bin/pip" install -r requirements.txt
+                    ${PYTHON} -m venv ${VENV}
+
+                    . ${VENV}/bin/activate
+
+                    python -m pip install --upgrade pip
+                    pip install -r requirements.txt
                 '''
             }
         }
 
-        stage('Test Kubernetes Connection') {
-    steps {
-        withCredentials([
-            file(credentialsId: 'kubernetes-config',
-                 variable: 'KUBECONFIG')
-        ]) {
-            sh '''
-                echo "Testing Kubernetes connection..."
-                kubectl get deployments -n scanner
-
-                echo "Checking deployment permissions..."
-                kubectl auth can-i patch deployments -n scanner
-
-                echo "Checking API rollout..."
-                kubectl rollout status deployment/scanner-api -n scanner
-
-                echo "Checking Worker rollout..."
-                kubectl rollout status deployment/scanner-worker -n scanner
-            '''
-        }
-    }
-}
-
         stage('Start Isolated Test Services') {
-            when {
-                anyOf {
-                    branch 'dev'
-                    branch 'main'
-                    branch 'feat/Automated-Testing'
-                }
-            }
             steps {
                 sh '''
-                    set -eu
-                    docker compose -p scanner-test -f docker-compose.test.yml down -v --remove-orphans || true
-                    # Wait only for long-running services. The one-shot MinIO
-                    # initializer is run afterwards so its exit code is checked.
-                    docker compose -p scanner-test -f docker-compose.test.yml up -d --wait postgres-test redis-test minio-test
-                    docker compose -p scanner-test -f docker-compose.test.yml up minio-test-init
-                    docker compose -p scanner-test -f docker-compose.test.yml ps
+                    docker compose -f ${TEST_COMPOSE} up -d --wait \
+                        postgres-test redis-test minio-test
+
+                    docker compose -f ${TEST_COMPOSE} run --rm minio-test-init
                 '''
             }
         }
 
         stage('Automated Tests') {
-            when {
-                anyOf {
-                    branch 'dev'
-                    branch 'main'
-                    branch 'feat/Automated-Testing'
-                }
-            }
             steps {
                 sh '''
-                    set -eu
-                    rm -rf reports
+                    . ${VENV}/bin/activate
+
                     mkdir -p reports
-                    "$VENV/bin/pytest" tests/ -v --junitxml=reports/junit.xml
+
+                    pytest tests/ -v \
+                        --junitxml=reports/junit.xml
                 '''
             }
-            post {
-                always {
-                    junit allowEmptyResults: true, testResults: 'reports/junit.xml'
-                    archiveArtifacts artifacts: 'reports/junit.xml', allowEmptyArchive: true
-                }
+        }
+
+        stage('Build API Image') {
+            steps {
+                sh '''
+                    docker build \
+                        -f api/Dockerfile \
+                        -t ${API_IMAGE}:${IMAGE_TAG} .
+                '''
+            }
+        }
+
+        stage('Build Worker Image') {
+            steps {
+                sh '''
+                    docker build \
+                        -f worker/Dockerfile \
+                        -t ${WORKER_IMAGE}:${IMAGE_TAG} .
+                '''
             }
         }
 
@@ -169,99 +143,102 @@ pipeline {
             when {
                 branch 'main'
             }
+
             steps {
                 sh '''
-                    set -eu
+                    . ${VENV}/bin/activate
+
                     mkdir -p reports
-                    "$VENV/bin/bandit" -r app worker -ll -ii -f json -o reports/bandit.json
-                '''
-            }
-            post {
-                always {
-                    archiveArtifacts artifacts: 'reports/bandit.json', allowEmptyArchive: true
-                }
-            }
-        }
 
-        stage('Build API Image') {
-            when {
-                anyOf {
-                    branch 'dev'
-                    branch 'main'
-                    branch 'feat/Automated-Testing'
-                }
-            }
-            steps {
-                sh '''
-                    set -eu
-                    docker build -f api/Dockerfile -t "$API_IMAGE:$IMAGE_TAG" .
-                    docker image inspect "$API_IMAGE:$IMAGE_TAG" > /dev/null
-                '''
-            }
-        }
-
-        stage('Build Worker Image') {
-            when {
-                anyOf {
-                    branch 'dev'
-                    branch 'main'
-                    branch 'feat/Automated-Testing'
-                }
-            }
-            steps {
-                sh '''
-                    set -eu
-                    docker build -f worker/Dockerfile -t "$WORKER_IMAGE:$IMAGE_TAG" .
-                    docker image inspect "$WORKER_IMAGE:$IMAGE_TAG" > /dev/null
+                    bandit -r app worker -ll -ii \
+                        -f json \
+                        -o reports/bandit.json
                 '''
             }
         }
 
         stage('Push Images to GHCR') {
             when {
-                branch 'main'
-            }
-            steps {
-                withEnv(["GHCR_OWNER=${params.GHCR_OWNER}"]) {
-                    withCredentials([
-                        usernamePassword(
-                            credentialsId: params.GHCR_CREDENTIALS_ID,
-                            usernameVariable: 'GHCR_USER',
-                            passwordVariable: 'GHCR_TOKEN'
-                        )
-                    ]) {
-                        sh '''
-                            set -eu
-                            API_REMOTE="ghcr.io/$GHCR_OWNER/$API_IMAGE"
-                            WORKER_REMOTE="ghcr.io/$GHCR_OWNER/$WORKER_IMAGE"
-
-                            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-
-                            docker tag "$API_IMAGE:$IMAGE_TAG" "$API_REMOTE:$IMAGE_TAG"
-                            docker tag "$WORKER_IMAGE:$IMAGE_TAG" "$WORKER_REMOTE:$IMAGE_TAG"
-
-                            docker push "$API_REMOTE:$IMAGE_TAG"
-                            docker push "$WORKER_REMOTE:$IMAGE_TAG"
-                        '''
-                    }
+                anyOf {
+                    branch 'main'
+                    branch 'feat/jenkins-kubernetes-integration'
                 }
             }
-            post {
-                always {
-                    sh 'docker logout ghcr.io || true'
+
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: params.GHCR_CREDENTIALS_ID,
+                        usernameVariable: 'GHCR_USER',
+                        passwordVariable: 'GHCR_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        echo "$GHCR_TOKEN" | docker login ghcr.io \
+                            -u "$GHCR_USER" \
+                            --password-stdin
+
+                        docker tag ${API_IMAGE}:${IMAGE_TAG} \
+                            ghcr.io/${GHCR_OWNER}/${API_IMAGE}:${IMAGE_TAG}
+
+                        docker tag ${WORKER_IMAGE}:${IMAGE_TAG} \
+                            ghcr.io/${GHCR_OWNER}/${WORKER_IMAGE}:${IMAGE_TAG}
+
+                        docker push \
+                            ghcr.io/${GHCR_OWNER}/${API_IMAGE}:${IMAGE_TAG}
+
+                        docker push \
+                            ghcr.io/${GHCR_OWNER}/${WORKER_IMAGE}:${IMAGE_TAG}
+
+                        docker logout ghcr.io
+                    '''
                 }
             }
         }
 
-        stage('Deploy (Kubernetes - reserved)') {
+        stage('Deploy to Kubernetes') {
             when {
                 allOf {
                     branch 'main'
                     expression { params.DEPLOY_ENABLED }
                 }
             }
+
             steps {
-                echo 'Kubernetes deployment is reserved for Student 5 and is not implemented in this pipeline yet.'
+                withCredentials([
+                    file(
+                        credentialsId: 'kubernetes-config',
+                        variable: 'KUBECONFIG'
+                    )
+                ]) {
+                    sh '''
+                        echo "Checking Kubernetes connection..."
+
+                        kubectl get deployments -n scanner
+
+                        echo "Updating API image..."
+
+                        kubectl set image deployment/scanner-api \
+                            api=ghcr.io/${GHCR_OWNER}/${API_IMAGE}:${IMAGE_TAG} \
+                            -n scanner
+
+                        echo "Updating Worker image..."
+
+                        kubectl set image deployment/scanner-worker \
+                            worker=ghcr.io/${GHCR_OWNER}/${WORKER_IMAGE}:${IMAGE_TAG} \
+                            -n scanner
+
+                        echo "Waiting for API rollout..."
+
+                        kubectl rollout status deployment/scanner-api \
+                            -n scanner --timeout=180s
+
+                        echo "Waiting for Worker rollout..."
+
+                        kubectl rollout status deployment/scanner-worker \
+                            -n scanner --timeout=180s
+                    '''
+                }
             }
         }
     }
@@ -269,17 +246,31 @@ pipeline {
     post {
         always {
             script {
-                if (env.BRANCH_NAME in ['dev', 'main', 'feat/Automated-Testing']) {
-                    sh 'docker compose -p scanner-test -f docker-compose.test.yml down -v --remove-orphans || true'
-                }
+                echo 'Cleaning isolated test services...'
+
+                sh '''
+                    docker compose -f ${TEST_COMPOSE} \
+                        down -v --remove-orphans || true
+                '''
             }
-            archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true
+
+            junit(
+                testResults: 'reports/junit.xml',
+                allowEmptyResults: true
+            )
+
+            archiveArtifacts(
+                artifacts: 'reports/**',
+                allowEmptyArchive: true
+            )
         }
+
         success {
-            echo 'Pipeline completed successfully.'
+            echo "Pipeline completed successfully for ${BRANCH_NAME}"
         }
+
         failure {
-            echo 'Pipeline failed. Check the stage logs and archived reports.'
+            echo "Pipeline failed for ${BRANCH_NAME}"
         }
     }
 }
