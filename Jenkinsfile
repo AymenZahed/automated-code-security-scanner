@@ -26,7 +26,7 @@ pipeline {
 
         booleanParam(
             name: 'DEPLOY_ENABLED',
-            defaultValue: false,
+            defaultValue: true,
             description: 'Enable Kubernetes deployment on main only'
         )
     }
@@ -37,6 +37,7 @@ pipeline {
 
         API_IMAGE = 'security-scanner-api'
         WORKER_IMAGE = 'security-scanner-worker'
+        
 
         TEST_COMPOSE = 'docker-compose.test.yml'
 
@@ -141,7 +142,10 @@ pipeline {
 
         stage('Security Check (Bandit)') {
             when {
-                branch 'main'
+                anyOf{
+                    branch 'main'
+                    branch 'feat/jenkins-kubernetes-integration'
+                } 
             }
 
             steps {
@@ -199,7 +203,10 @@ pipeline {
         stage('Deploy to Kubernetes') {
             when {
                 allOf {
-                    branch 'main'
+                    anOf{
+                        branch 'main'
+                        branch 'feat/jenkins-kubernetes-integration'
+                    }
                     expression { params.DEPLOY_ENABLED }
                 }
             }

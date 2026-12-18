@@ -69,21 +69,23 @@ docker compose down -v
 
 ## 5. Image Naming & Tagging Convention (CI/CD)
 
-The Compose file parameterizes image names and tags via environment variables so local builds and Jenkins CI/CD (Student 4) stay consistent:
+The Compose file parameterizes image names and tags via environment variables so local builds and Jenkins CI/CD stay consistent:
 
 - **Local defaults:**
   - `security-scanner-api:latest`
   - `security-scanner-worker:latest`
-- **CI / Docker Hub tagging:**
-  - Set `API_IMAGE=<dockerhub-username>/security-scanner-api`
-  - Set `WORKER_IMAGE=<dockerhub-username>/security-scanner-worker`
-  - Set `IMAGE_TAG=<git-commit-sha>` (or release version such as `v1`)
+- **CI / GitHub Container Registry (GHCR) tagging:**
+  - Set `API_IMAGE=ghcr.io/<owner>/security-scanner-api`
+  - Set `WORKER_IMAGE=ghcr.io/<owner>/security-scanner-worker`
+  - Set `IMAGE_TAG=<full-git-commit-sha>`
+
+The Jenkins pipeline tags local images with the full Git SHA on `dev` and `feat/Automated-Testing`, and pushes the same immutable SHA tags to GHCR only from `main`. It does not push `latest`.
 
 Example CI build commands:
 
 ```bash
-docker build -f api/Dockerfile -t "$DOCKERHUB_USER/security-scanner-api:$GIT_COMMIT" .
-docker build -f worker/Dockerfile -t "$DOCKERHUB_USER/security-scanner-worker:$GIT_COMMIT" .
+docker build -f api/Dockerfile -t "ghcr.io/$GHCR_OWNER/security-scanner-api:$GIT_COMMIT" .
+docker build -f worker/Dockerfile -t "ghcr.io/$GHCR_OWNER/security-scanner-worker:$GIT_COMMIT" .
 ```
 
 ## 6. Validation Commands

@@ -29,6 +29,15 @@ No GitHub Actions workflow is used. Jenkins is the CI/CD platform for this proje
 - Docker image tags use the full Git commit SHA (`git rev-parse HEAD`). The same SHA is used for the local image and the GHCR image, which makes published images immutable and traceable.
 - Branches other than `dev`, `main`, and the temporary feature branch do not run the isolated test or build stages.
 
+### 1.1 Verified runs
+
+| Branch | Build | Commit | Result | Evidence |
+|---|---|---|---|---|
+| `feat/Automated-Testing` | #4 | `4d525b7` | SUCCESS | 56 tests passed; API/worker images built as `:<sha>`; Bandit/GHCR/Deploy skipped as expected |
+| `dev` | #2 | `43c5211` | SUCCESS | 56 tests passed; API/worker images built as `:<sha>`; Bandit/GHCR/Deploy skipped as expected |
+
+The lock `scanner-test-stack` was acquired and released in both builds, and the isolated test services were cleaned up. The current `main` build (#1) predates this pipeline, so the `main`-only Bandit and GHCR stages still need a fresh `main` build. The latest `dev` merge (`1e70b88`, Kubernetes) also needs a rebuild to be covered by the current pipeline.
+
 ---
 
 ## 2. Jenkins prerequisites
@@ -55,7 +64,7 @@ Create a lockable resource named `scanner-test-stack` under **Manage Jenkins →
 The agent that runs the job must have:
 
 - `git`
-- `python3.11` and `pip`
+- `python3.12` and `pip` (the `Jenkinsfile` sets `PYTHON = 'python3.12'`; the runtime images still use `python:3.11-slim`)
 - Docker Engine
 - Docker Compose v2 (`docker compose`, not the legacy `docker-compose`)
 - Network access to GitHub and `ghcr.io`
@@ -66,7 +75,7 @@ The test stack uses fixed host ports, so only one build may use the stack on an 
 The agent user must be allowed to run Docker without interactive `sudo`. Verify on the agent:
 
 ```bash
-python3.11 --version
+python3.12 --version
 docker version
 docker compose version
 docker run --rm hello-world
@@ -81,7 +90,7 @@ sudo systemctl restart jenkins
 
 ### 2.3 Python version
 
-The pipeline explicitly creates the virtual environment with `python3.11`. If `python3.11` is not installed, the `Install Dependencies` stage fails with `python3.11: not found`. Install it on the agent or update `PYTHON` in the `Jenkinsfile` deliberately.
+The pipeline explicitly creates the virtual environment with `python3.12` (`PYTHON` in the `Jenkinsfile`). The verified Jenkins runs used Python 3.12.3. If `python3.12` is not installed, the `Install Dependencies` stage fails with `python3.12: not found`; install it on the agent or change `PYTHON` deliberately. The runtime images are still built from `python:3.11-slim`; CI tests therefore run on 3.12 while the images run on 3.11, and both paths were verified.
 
 ---
 
@@ -122,6 +131,8 @@ The GHCR token needs package permissions:
 
 The repository credential needs repository read access. Do not use a real token in this document or in the `Jenkinsfile`. The Jenkinsfile only references credential IDs and never prints the token.
 
+The verified Multibranch job used `ghcr-credentials` for SCM checkout. This works, but a dedicated repository credential is recommended so package-publishing credentials are not reused for repository access.
+
 Create `ghcr-credentials` under **Manage Jenkins → Credentials → System → Global credentials**:
 
 - **Kind:** Username with password
@@ -146,7 +157,7 @@ Runs `git rev-parse HEAD` and exports the full commit SHA as `IMAGE_TAG`. All im
 ### 5.3 Install Dependencies (`dev`, `main`, `feat/Automated-Testing`)
 
 ```bash
-python3.11 -m venv .venv
+python3.12 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
 .venv/bin/pip install -r requirements.txt
 ```
@@ -210,13 +221,13 @@ The deployment stage is a placeholder for Student 5's Kubernetes work. It is dis
 
 ### 5.11 Cleanup
 
-The pipeline `post { always }` block runs cleanup only for branches that started the isolated stack (`dev`, `main`, and `feat/Automated-Testing`):
+The pipeline `post { always }` block runs cleanup for the branches allowed to start the isolated stack (`dev`, `main`, and `feat/Automated-Testing`):
 
 ```bash
 docker compose -p scanner-test -f docker-compose.test.yml down -v --remove-orphans
 ```
 
-Cleanup runs while the `scanner-test-stack` lock is still held, so it cannot remove another build's services. Branches that do not start the stack do not run Docker cleanup. This removes only the isolated `scanner-test` containers, network, and volumes. Reports are archived before the build finishes.
+Cleanup runs while the `scanner-test-stack` lock is still held, so it cannot remove another build's services. Branches that are not allowed to start the stack do not run Docker cleanup. The command is idempotent and best-effort, so it is safe even if the build fails before the stack starts. This removes only the isolated `scanner-test` containers, network, and volumes. Reports are archived before the build finishes.
 
 ---
 
@@ -267,7 +278,7 @@ export MINIO_SECURE=false
 ### 6.3 Run the tests
 
 ```bash
-python3.11 -m venv .venv
+python3.12 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
 .venv/bin/pip install -r requirements.txt
 mkdir -p reports
@@ -327,7 +338,7 @@ The pipeline does not push a `latest` tag. Consumers should reference the immuta
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `python3.11: not found` | Agent missing Python 3.11 | Install `python3.11` on the agent or update `PYTHON` in the Jenkinsfile |
+| `python3.12: not found` | Agent missing Python 3.12 | Install `python3.12` on the agent or deliberately change `PYTHON` in the Jenkinsfile |
 | `permission denied ... docker.sock` | Jenkins user is not in the Docker group | Add `jenkins` to `docker`, restart Jenkins, re-run |
 | `unknown flag: --wait` | Docker Compose v1 or old Compose v2 | Upgrade to a current Docker Compose v2 plugin |
 | `port is already allocated` on `5433`, `6380`, `9002`, or `9003` | Development stack or another job is using the ports | Stop the conflicting stack; make sure other jobs take the `scanner-test-stack` lock; or use a dedicated agent |

@@ -182,14 +182,14 @@ Example response:
 }
 ```
 
-### 5.3 Planned Endpoints
+### 5.3 Scan Retrieval Endpoints
 
-The following endpoints are part of the planned API interface and must be verified against the implementation before being considered available.
+Both endpoints are implemented and covered by the automated tests.
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| GET | `/scans/{scan_id}` | Retrieve scan information and status |
-| GET | `/scans/{scan_id}/findings` | Retrieve findings for a scan |
+| GET | `/scans/{scan_id}` | Retrieve scan information and status; returns `404` for an unknown UUID and `422` for an invalid UUID |
+| GET | `/scans/{scan_id}/findings` | Retrieve all findings for a scan; returns `404` for an unknown scan |
 
 ## 6. Scan Status Lifecycle
 
@@ -213,41 +213,41 @@ PENDING ---> PROCESSING ---> COMPLETED
 ```text
 automated-code-security-scanner/
 |
+├── api/
+|   └── Dockerfile
 ├── app/
-|   ├── __init__.py
 |   ├── main.py
 |   ├── database.py
-|   |
-|   ├── routes/
-|   |   ├── __init__.py
-|   |   └── scans.py
-|   |
 |   ├── models/
-|   |   ├── __init__.py
-|   |   ├── scan.py
-|   |   └── finding.py
-|   |
+|   ├── routes/
 |   └── services/
-|       ├── __init__.py
-|       ├── minio_service.py
-|       └── redis_service.py
 |
 ├── worker/
 |   ├── Dockerfile
 |   └── main.py
 |
+├── database/
+|   └── schema.sql
+|
+├── kubernetes/
+|
 ├── tests/
-|   ├── __init__.py
-|   └── test_api.py
+|   ├── conftest.py
+|   ├── test_api.py
+|   ├── test_database.py
+|   ├── test_minio_service.py
+|   ├── test_redis_queue.py
+|   └── test_worker.py
 |
 ├── docs/
 |   ├── backend/
 |   |   └── architecture.md
-|   ├── git-workflow.md
-|   └── Kubernetes/
-|       └── kubernetes-setup.md
+|   ├── ci-cd.md
+|   ├── docker-setup.md
+|   └── git-workflow.md
 |
 ├── docker-compose.yml
+├── docker-compose.test.yml
 ├── requirements.txt
 ├── .env.example
 ├── .gitignore
