@@ -16,10 +16,12 @@ spec:
       labels:
         app: scanner-worker
     spec:
+      imagePullSecrets:
+        - name: ghcr-secret
       containers:
         - name: worker
-          image: security-scanner-worker:dev
-          imagePullPolicy: Never
+          image: ghcr.io/aymenzahed/security-scanner-worker:1ecb37012b83cc6eca5e37c1811be25af47c07ce
+          imagePullPolicy: IfNotPresent
 
           envFrom:
             - configMapRef:
