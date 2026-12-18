@@ -203,7 +203,7 @@ pipeline {
         stage('Deploy to Kubernetes') {
             when {
                 allOf {
-                    anOf{
+                    anyOf{
                         branch 'main'
                         branch 'feat/jenkins-kubernetes-integration'
                     }
