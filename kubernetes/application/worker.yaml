@@ -1,0 +1,38 @@
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scanner-worker
+  namespace: scanner
+  labels:
+    app: scanner-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: scanner-worker
+  template:
+    metadata:
+      labels:
+        app: scanner-worker
+    spec:
+      imagePullSecrets:
+        - name: ghcr-secret
+      containers:
+        - name: worker
+          image: ghcr.io/aymenzahed/security-scanner-worker:1ecb37012b83cc6eca5e37c1811be25af47c07ce
+          imagePullPolicy: IfNotPresent
+
+          envFrom:
+            - configMapRef:
+                name: scanner-configmap
+            - secretRef:
+                name: scanner-secrets
+
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

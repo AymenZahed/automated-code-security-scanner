@@ -1,25 +1,45 @@
 # syntax=docker/dockerfile:1
 
-FROM python:3.11-slim
+# Base image is pinned to an exact Python patch release and Debian release so
+# that `docker build` is reproducible across developer machines and CI.
+# Rebuild with `--pull` when a new Python 3.11 patch release must be picked up.
+FROM python:3.11.18-slim-bookworm
+
+# Build metadata injected by CI (Jenkins "Resolve Image Tag" stage):
+#   docker build --build-arg GIT_COMMIT=<git-sha> --build-arg BUILD_DATE=<iso8601> ...
+ARG GIT_COMMIT=unknown
+ARG BUILD_DATE=unknown
+
+LABEL org.opencontainers.image.title="security-scanner-api" \
+      org.opencontainers.image.description="FastAPI backend of the Automated Code Security Scanner" \
+      org.opencontainers.image.source="https://github.com/AymenZahed/automated-code-security-scanner" \
+      org.opencontainers.image.revision="${GIT_COMMIT}" \
+      org.opencontainers.image.created="${BUILD_DATE}"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTHONPATH=/app
 
 WORKDIR /app
 
-# Create non-root user and persistent data directories
-RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser \
+# Create the non-root runtime user and the writable data directories.
+# /app/uploads and /app/reports are backed by named volumes in docker-compose.yml.
+RUN addgroup --system appgroup \
+    && adduser --system --ingroup appgroup appuser \
     && mkdir -p /app/uploads /app/reports \
     && chown -R appuser:appgroup /app
 
-# Install Python dependencies first for better layer caching
+# Dependencies are installed first (better layer caching) and byte-compilation is
+# skipped: PYTHONDONTWRITEBYTECODE=1 already prevents .pyc files from being written
+# at runtime, so compiling them during the build only inflates the image.
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --no-compile -r requirements.txt
 
-# Copy API application source code
-COPY . .
-RUN chown -R appuser:appgroup /app
+# Copy only the FastAPI application source code (see .dockerignore) and hand
+# ownership directly to the runtime user instead of adding a separate chown layer.
+COPY --chown=appuser:appgroup app/ ./app/
 
 USER appuser
 
@@ -28,5 +48,6 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
 
-# Expects FastAPI app object at app/main.py (adjust module path if entrypoint differs)
+# Required environment (validated at startup, see docker-compose.yml):
+#   DATABASE_URL, REDIS_URL, MINIO_ENDPOINT (+ credentials), MINIO_BUCKET
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
