@@ -142,10 +142,7 @@ pipeline {
 
         stage('Security Check (Bandit)') {
             when {
-                anyOf{
-                    branch 'main'
-                    branch 'feat/jenkins-kubernetes-integration'
-                } 
+                branch 'main' 
             }
 
             steps {
@@ -163,10 +160,7 @@ pipeline {
 
         stage('Push Images to GHCR') {
             when {
-                anyOf {
-                    branch 'main'
-                    branch 'feat/jenkins-kubernetes-integration'
-                }
+                branch 'main'
             }
 
             steps {
@@ -202,11 +196,8 @@ pipeline {
 
         stage('Deploy to Kubernetes') {
             when {
-                allOf {
-                    anyOf{
-                        branch 'main'
-                        branch 'feat/jenkins-kubernetes-integration'
-                    }
+                allOf {                    
+                    branch 'main'
                     expression { params.DEPLOY_ENABLED }
                 }
             }
