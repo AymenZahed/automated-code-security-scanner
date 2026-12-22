@@ -74,6 +74,14 @@ def _count_scans_by_file_name(file_name):
         db.close()
 
 
+def test_ui_index_served(client):
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert "Automated Code Security Scanner" in response.text
+
+
 def test_health(client):
     response = client.get("/health")
 

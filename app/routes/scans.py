@@ -1,19 +1,23 @@
-
-from fastapi import APIRouter, UploadFile, File, HTTPException
-from uuid import uuid4, UUID
-from io import BytesIO
 import os
 import zipfile
+from io import BytesIO
+from uuid import uuid4, UUID
 
+from fastapi import APIRouter, UploadFile, File, HTTPException
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.models import Scan, Finding
-
 from app.services.minio_service import (
     upload_file,
     delete_file,
     MinIOStorageError,
+)
+from app.services.redis_service import enqueue_scan
+from app.services.report_service import (
+    generate_json_report,
+    generate_pdf_report,
 )
 
 from app.services.redis_service import enqueue_scan
@@ -224,6 +228,95 @@ def get_scan_findings(scan_id: UUID):
                 for f in findings
             ]
         }
+
+    finally:
+        db.close()
+
+# ==========================================
+# 4. Download JSON report
+# ==========================================
+
+@router.get("/{scan_id}/report/json")
+def download_json_report(scan_id: UUID):
+
+    db: Session = SessionLocal()
+
+    try:
+        scan = db.query(Scan).filter(
+            Scan.id == scan_id
+        ).first()
+
+        if not scan:
+            raise HTTPException(
+                status_code=404,
+                detail="Scan not found"
+            )
+
+        if scan.status != "COMPLETED":
+            raise HTTPException(
+                status_code=409,
+                detail="Report is only available for completed scans"
+            )
+
+        findings = db.query(Finding).filter(
+            Finding.scan_id == scan_id
+        ).all()
+
+        report = generate_json_report(scan, findings)
+
+        return Response(
+            content=report,
+            media_type="application/json",
+            headers={
+                "Content-Disposition":
+                    f'attachment; filename="scan-{scan_id}-report.json"'
+            }
+        )
+
+    finally:
+        db.close()
+
+
+# ==========================================
+# 5. Download PDF report
+# ==========================================
+
+@router.get("/{scan_id}/report/pdf")
+def download_pdf_report(scan_id: UUID):
+
+    db: Session = SessionLocal()
+
+    try:
+        scan = db.query(Scan).filter(
+            Scan.id == scan_id
+        ).first()
+
+        if not scan:
+            raise HTTPException(
+                status_code=404,
+                detail="Scan not found"
+            )
+
+        if scan.status != "COMPLETED":
+            raise HTTPException(
+                status_code=409,
+                detail="Report is only available for completed scans"
+            )
+
+        findings = db.query(Finding).filter(
+            Finding.scan_id == scan_id
+        ).all()
+
+        report = generate_pdf_report(scan, findings)
+
+        return Response(
+            content=report,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition":
+                    f'attachment; filename="scan-{scan_id}-report.pdf"'
+            }
+        )
 
     finally:
         db.close()
