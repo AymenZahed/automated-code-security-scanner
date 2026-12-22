@@ -1,172 +1,422 @@
 # Automated Code Security Scanner
 
-## Overview
+## Objective
 
-Automated Code Security Scanner is a platform that analyzes source-code archives to identify potential security issues.
+The objective of this project is to develop an automated code security scanning system that analyzes uploaded source-code archives and identifies potential security vulnerabilities using Bandit. The system uses an asynchronous architecture to process scans efficiently and provides users with scan statuses, security findings, and downloadable reports.
 
-Users upload ZIP archives containing Python source code. The application processes scanning tasks asynchronously using Bandit and persists the detected findings.
+## Team Members
 
-## Main Features
+| Team Member        | GitHub Username                                      | Role                      | Responsibility                                                   |
+| ------------------ | ---------------------------------------------------- | ------------------------- | ---------------------------------------------------------------- |
+| Chabani Amine      | [@aminech433](https://github.com/aminech433)         | Application Developer     | API development and application functionality                    |
+| Hammami Ahmed      | [@ahmedha88](https://github.com/ahmedha88)           | Database Engineer         | Database design, schema, and data persistence                    |
+| Mokkedem Hichem    | [@hichemmokkedem](https://github.com/hichemmokkedem) | Containerization Engineer | Dockerfiles and Docker Compose environment                       |
+| Zahed Aymen        | [@AymenZahed](https://github.com/AymenZahed)         | CI/CD Engineer            | Automated testing, Jenkins pipeline, GHCR integration, and CI/CD |
+| Amrane Abdelhafidh | [@Abdelhafidh-87](https://github.com/Abdelhafidh-87) | Kubernetes Engineer       | Kubernetes manifests, cluster configuration, and deployment      |
 
-- ZIP archive upload with validation (file type, empty file, invalid archive, 20 MB limit).
-- Asynchronous scan processing through Redis Streams.
-- Bandit security analysis in a background worker.
-- PostgreSQL persistence for scans and findings.
-- MinIO object storage for uploaded archives.
-- Docker Compose environments for development and isolated testing.
-- Jenkins Multibranch CI/CD with automated tests, Bandit, SHA-tagged images, and GHCR publishing from `main`.
-- Kubernetes manifests for the deployment track (Student 5 scope).
+## Project Overview
+
+Automated Code Security Scanner is a containerized application built with Python and FastAPI.
+
+Users upload ZIP archives containing source code. The API validates the archive, stores it in MinIO, creates a scan record in PostgreSQL, and adds a scanning job to Redis Streams.
+
+A background worker retrieves the job, downloads the archive, and executes Bandit to identify potential Python security issues. The results and scan status are stored in PostgreSQL.
+
+The application provides a web interface and REST API for interacting with the scanning system.
+
+## Features
+
+- Upload ZIP archives containing source code.
+- Validate uploaded archives and enforce file-size limits.
+- Process scanning jobs asynchronously.
+- Detect potential Python security vulnerabilities using Bandit.
+- Store uploaded archives using MinIO.
+- Manage scan records and findings using PostgreSQL.
+- Use Redis Streams for background job processing.
+- Track scan status: `PENDING`, `PROCESSING`, `COMPLETED`, and `FAILED`.
+- Retrieve scan findings through the API.
+- Download security reports in JSON and PDF formats.
+- Run the application using Docker Compose.
+- Automate testing and image building with Jenkins.
+- Publish versioned Docker images to GitHub Container Registry (GHCR).
+- Deploy updated application images to Kubernetes.
 
 ## Technology Stack
 
-| Component | Technology |
-|---|---|
-| Backend API | Python, FastAPI |
-| Security Scanner | Bandit |
-| Database | PostgreSQL |
-| Task Queue | Redis Streams |
-| Object Storage | MinIO |
-| Containerization | Docker, Docker Compose |
-| CI/CD | Jenkins Multibranch Pipeline |
-| Orchestration | Kubernetes |
-| Testing | Pytest |
+| Technology              | Purpose                                  |
+| ----------------------- | ---------------------------------------- |
+| Python                  | Main programming language                |
+| FastAPI                 | REST API framework                       |
+| Bandit                  | Python security analysis                 |
+| PostgreSQL              | Scan and finding storage                 |
+| Redis Streams           | Asynchronous job queue                   |
+| MinIO                   | Object storage for uploaded archives     |
+| Docker                  | Containerization                         |
+| Docker Compose          | Local application orchestration          |
+| Jenkins                 | CI/CD automation                         |
+| GitHub Actions / GitHub | Source control and repository workflows  |
+| GHCR                    | Docker image registry                    |
+| Kubernetes              | Application deployment and orchestration |
+| Pytest                  | Automated testing                        |
 
-## Architecture
+## System Architecture
 
-The application consists of two main services:
+The system consists of two main application components:
 
-- **API Service:** validates uploads, stores archives in MinIO, creates scan records in PostgreSQL, and enqueues jobs in Redis.
-- **Scanning Worker:** consumes Redis jobs, downloads archives from MinIO, runs Bandit, stores findings in PostgreSQL, and updates scan status.
+1. **API:** Receives uploads, validates archives, stores scan information, and provides endpoints for retrieving results.
+2. **Worker:** Processes scanning jobs asynchronously and executes Bandit.
 
-PostgreSQL stores scan metadata and findings. Redis provides the asynchronous job stream. MinIO stores the uploaded ZIP archives.
+### Architecture Diagram
 
-Detailed design: [`docs/backend/architecture.md`](docs/backend/architecture.md).
+```mermaid
+flowchart TD
+    C[Client / Web Interface] --> API[FastAPI API]
 
-## Quick Start
+    API -->|Store ZIP archive| M[(MinIO)]
+    API -->|Create scan record| P[(PostgreSQL)]
+    API -->|Enqueue scan job| R[(Redis Streams)]
 
-### 1. Configure the environment
+    R --> W[Background Worker]
+    W -->|Download ZIP archive| M
+    W --> B[Bandit Security Scanner]
+    B -->|Security findings| W
+
+    W -->|Save findings and update status| P
+
+    API -->|Return status, findings and reports| C
+```
+
+For more details, see [Backend Architecture](docs/backend/architecture.md).
+
+## Project Structure
+
+```text
+automated-code-security-scanner/
+│
+├── app/
+│   ├── routes/
+│   └── static/
+│
+├── worker/
+│
+├── database/
+│
+├── api/
+│   └── Dockerfile
+│
+├── tests/
+│
+├── docs/
+│   ├── backend/
+│   │   └── architecture.md
+│   ├── docker-setup.md
+│   └── ci-cd.md
+│
+├── kubernetes/
+│   ├── application/
+│   ├── config/
+│   ├── database/
+│   ├── storage/
+│   ├── jenkins-rbac.yaml
+│   └── docs/
+│       └── kubernetes-setup.md
+│
+├── docker-compose.yml
+├── docker-compose.test.yml
+├── Jenkinsfile
+├── requirements.txt
+├── .env.example
+└── README.md
+```
+
+## Installation and Usage
+
+### Prerequisites
+
+Make sure the following tools are installed:
+
+- Git
+- Docker
+- Docker Compose
+- Python 3.12 or compatible project environment
+
+### 1. Clone the Repository
+
+```bash
+git clone https://github.com/AymenZahed/automated-code-security-scanner.git
+
+cd automated-code-security-scanner
+```
+
+### 2. Configure Environment Variables
+
+Create your local environment file:
 
 ```bash
 cp .env.example .env
 ```
 
-Set strong local values for `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, and `MINIO_ROOT_PASSWORD`, and keep the credentials in `DATABASE_URL` and `REDIS_URL` consistent. Never commit `.env`.
+Review the variables in `.env` and configure the required database, Redis, and MinIO credentials.
 
-### 2. Start the stack
+**Important:** Replace placeholder credentials before using the application in a shared or production environment. Never commit `.env` or real credentials to Git.
+
+### 3. Start the Application
+
+Build and start the services:
 
 ```bash
 docker compose up --build -d
+```
+
+Check the running containers:
+
+```bash
 docker compose ps
+```
+
+### 4. Verify the API
+
+Check the health endpoint:
+
+```bash
 curl http://localhost:8000/health
 ```
 
-### 3. Use the API
+Expected response:
 
-- Swagger UI: `http://localhost:8000/docs`
-- Upload a ZIP archive:
-
-```bash
-curl -F "file=@project.zip" http://localhost:8000/scans/upload
+```json
+{
+  "status": "ok",
+  "message": "Security Scanner API is running."
+}
 ```
 
-- Retrieve scan status and findings:
+### 5. Access the Application
 
-```bash
-curl http://localhost:8000/scans/<scan_id>
-curl http://localhost:8000/scans/<scan_id>/findings
-```
-
-Stop the stack with `docker compose down`. Use `docker compose down -v` to also remove the development volumes and re-run database initialization.
+- Web interface: http://localhost:8000/
+- API documentation (Swagger): http://localhost:8000/docs
 
 ## API Endpoints
 
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/health` | API health check |
-| `POST` | `/scans/upload` | Upload a ZIP archive; returns `202 Accepted` |
-| `GET` | `/scans/{scan_id}` | Retrieve scan metadata and status |
-| `GET` | `/scans/{scan_id}/findings` | Retrieve findings for a scan |
+The application exposes the following main endpoints:
 
-Unknown scans return `404`; invalid UUIDs return `422`.
+| Method | Endpoint                       | Description                           |
+| ------ | ------------------------------ | ------------------------------------- |
+| GET    | `/`                            | Access the web interface              |
+| GET    | `/health`                      | Check API health                      |
+| POST   | `/scans/upload`                | Upload a ZIP archive and start a scan |
+| GET    | `/scans/{scan_id}`             | Retrieve scan information and status  |
+| GET    | `/scans/{scan_id}/findings`    | Retrieve security findings            |
+| GET    | `/scans/{scan_id}/report/json` | Download the JSON report              |
+| GET    | `/scans/{scan_id}/report/pdf`  | Download the PDF report               |
+
+### Upload a ZIP Archive
+
+Example using cURL:
+
+```bash
+curl -X POST \
+  -F "file=@project.zip" \
+  http://localhost:8000/scans/upload
+```
+
+The API validates the archive and returns a scan identifier when the upload is accepted.
+
+### Check Scan Status
+
+Replace `<scan_id>` with the identifier returned by the upload endpoint:
+
+```bash
+curl http://localhost:8000/scans/<scan_id>
+```
+
+### Retrieve Findings
+
+```bash
+curl http://localhost:8000/scans/<scan_id>/findings
+```
+
+### Download Reports
+
+JSON:
+
+```bash
+curl -O http://localhost:8000/scans/<scan_id>/report/json
+```
+
+PDF:
+
+```bash
+curl -O http://localhost:8000/scans/<scan_id>/report/pdf
+```
+
+Reports are available after a scan has completed successfully.
+
+## Docker and Containerization
+
+The application uses Docker to package the API and worker into separate containers.
+
+Docker Compose orchestrates the application services:
+
+- API
+- Worker
+- PostgreSQL
+- Redis
+- MinIO
+- MinIO initialization service
+
+Persistent Docker volumes are used for application data and storage.
+
+To stop the application:
+
+```bash
+docker compose down
+```
+
+To stop the application and remove its Compose-managed volumes:
+
+```bash
+docker compose down -v
+```
+
+**Warning:** The second command deletes persisted data stored in those volumes.
+
+For additional details, see [Docker Setup](docs/docker-setup.md).
+
+## Automated Testing
+
+The project uses Pytest to test application components and their interactions.
+
+The test suite covers areas including:
+
+- API endpoints and upload validation.
+- Database operations.
+- Redis queue functionality.
+- MinIO storage integration.
+- Worker processing and retry behavior.
+- ZIP archive validation and safety limits.
+- Bandit scanning integration.
+
+Run the tests locally using:
+
+```bash
+python -m pytest tests/ -v
+```
+
+The Jenkins pipeline also runs the tests using an isolated test environment defined in `docker-compose.test.yml`.
+
+Test reports are generated in JUnit XML format.
+
+## CI/CD Pipeline
+
+Jenkins automates the project's continuous integration and continuous delivery process.
+
+The pipeline is defined in the root `Jenkinsfile` and uses a Multibranch Pipeline to execute the appropriate stages based on the branch.
+
+### Pipeline Stages
+
+1. Checkout source code.
+2. Resolve the Git commit SHA for image versioning.
+3. Install Python dependencies.
+4. Start isolated test services.
+5. Execute automated tests.
+6. Build the API Docker image.
+7. Build the Worker Docker image.
+8. Run Bandit security checks on the `main` branch.
+9. Push Docker images to GHCR on the `main` branch.
+10. Deploy updated images to Kubernetes on the `main` branch when deployment is enabled.
+
+### Branch-Based Pipeline Behavior
+
+| Branch           | Automated Tests | Build Images | Bandit | Push to GHCR | Kubernetes Deployment |
+| ---------------- | --------------- | ------------ | ------ | ------------ | --------------------- |
+| Feature branches | Yes             | Yes          | No     | No           | No                    |
+| `dev`            | Yes             | Yes          | No     | No           | No                    |
+| `main`           | Yes             | Yes          | Yes    | Yes          | Yes, when enabled     |
+
+### Docker Image Registry
+
+The project uses GitHub Container Registry (GHCR) to store its Docker images.
+
+**API Image:**
+
+[View API Image on GHCR](https://github.com/AymenZahed/automated-code-security-scanner/pkgs/container/security-scanner-api)
+
+**Worker Image:**
+
+[View Worker Image on GHCR](https://github.com/AymenZahed/automated-code-security-scanner/pkgs/container/security-scanner-worker)
+
+Images published by Jenkins are tagged using the full Git commit SHA, providing identifiable versions and traceability to the source code.
+
+### Jenkins Credentials
+
+The pipeline uses Jenkins credentials for:
+
+- `ghcr-credentials`: Authentication for publishing images to GHCR.
+- `kubernetes-config`: Kubernetes kubeconfig file used during deployment.
+
+Sensitive credentials are stored in Jenkins rather than hard-coded in the repository.
+
+For more details, see [CI/CD Documentation](docs/ci-cd.md).
+
+## Kubernetes Deployment
+
+The project includes Kubernetes manifests for deploying the application and its supporting services.
+
+The Kubernetes configuration covers:
+
+- Namespace and application configuration.
+- Secrets and ConfigMaps.
+- PostgreSQL deployment and service.
+- Redis deployment and service.
+- MinIO storage resources.
+- API deployment and service.
+- Worker deployment.
+- Persistent storage.
+- Jenkins deployment permissions.
+
+The Jenkins pipeline can update the API and Worker deployments with the newly published GHCR images.
+
+The Kubernetes deployment is configured to run from the `main` branch when `DEPLOY_ENABLED` is enabled.
+
+For setup instructions, see [Kubernetes Setup](kubernetes/docs/kubernetes-setup.md).
 
 ## Configuration
 
-Configuration is supplied through environment variables, normally via `.env` created from `.env.example`.
+The project uses environment variables for application and service configuration.
 
-| Variable | Purpose |
-|---|---|
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | PostgreSQL credentials and database |
-| `DATABASE_URL` | Full PostgreSQL connection URL |
-| `REDIS_PASSWORD`, `REDIS_URL` | Redis authentication and connection URL |
-| `MINIO_ENDPOINT` | MinIO API endpoint |
-| `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` | MinIO credentials |
-| `MINIO_BUCKET` | Bucket used for uploaded archives |
-| `MINIO_SECURE` | Enable TLS for MinIO when `true` |
-| `MAX_UPLOAD_SIZE_MB` | Maximum upload size, default `20` |
+| Variable                 | Description                                   |
+| ------------------------ | --------------------------------------------- |
+| `API_PORT`               | API exposed port                              |
+| `MAX_UPLOAD_SIZE_MB`     | Maximum uploaded archive size in MB           |
+| `MAX_ZIP_FILES`          | Maximum number of files allowed in an archive |
+| `MAX_UNCOMPRESSED_BYTES` | Maximum uncompressed archive size             |
+| `POSTGRES_HOST`          | PostgreSQL hostname                           |
+| `POSTGRES_PORT`          | PostgreSQL port                               |
+| `POSTGRES_DB`            | PostgreSQL database name                      |
+| `POSTGRES_USER`          | PostgreSQL username                           |
+| `POSTGRES_PASSWORD`      | PostgreSQL password                           |
+| `REDIS_HOST`             | Redis hostname                                |
+| `REDIS_PORT`             | Redis port                                    |
+| `REDIS_PASSWORD`         | Redis password                                |
+| `MINIO_ENDPOINT`         | MinIO endpoint                                |
+| `MINIO_ROOT_USER`        | MinIO username                                |
+| `MINIO_ROOT_PASSWORD`    | MinIO password                                |
+| `MINIO_BUCKET`           | MinIO storage bucket                          |
 
-## Testing and Security Checks
-
-The test suite contains 56 tests covering the API, database, MinIO service, Redis queue, worker retries, DLQ behavior, ZIP extraction safety, and real Bandit integration.
-
-```bash
-python3.12 -m venv .venv
-.venv/bin/python -m pip install --upgrade pip
-.venv/bin/pip install -r requirements.txt
-.venv/bin/pytest tests/ -v
-.venv/bin/bandit -r app worker -ll -ii
-```
-
-The integration tests require the isolated test services and their environment variables. The complete commands, test credentials, and cleanup steps are in [`docs/ci-cd.md`](docs/ci-cd.md#6-local-test-environment).
-
-## CI/CD
-
-Jenkins is the CI/CD platform for this project; no GitHub Actions workflow is used. The repository root contains the Declarative [`Jenkinsfile`](Jenkinsfile), intended to run as a Multibranch Pipeline connected to GitHub through a webhook.
-
-| Branch | Tests | Bandit | Build SHA-tagged images | Push to GHCR | Deploy |
-|---|---|---|---|---|---|
-| `dev` | yes | no | yes | no | no |
-| `main` | yes | yes | yes | yes | reserved / disabled |
-| `feat/Automated-Testing` (temporary) | yes | no | yes | no | no |
-
-The pipeline serializes builds with the `scanner-test-stack` lock, uses isolated test ports and volumes, publishes JUnit results, archives reports, and cleans up the isolated stack. Images are tagged with the full Git commit SHA, and no `latest` tag is pushed.
-
-Setup, branch behavior, verified builds, GHCR publishing, and troubleshooting: [`docs/ci-cd.md`](docs/ci-cd.md).
+See `.env.example` for the available configuration variables and default local settings.
 
 ## Documentation
 
-- [Architecture](docs/backend/architecture.md)
-- [Docker environment and images](docs/docker-setup.md)
-- [Jenkins CI/CD](docs/ci-cd.md)
-- [Git workflow](docs/git-workflow.md)
-- [Sprint 2 verification report](report.md)
+Additional project documentation:
 
-## Project Structure
+| Document                                                | Description                                                 |
+| ------------------------------------------------------- | ----------------------------------------------------------- |
+| [Backend Architecture](docs/backend/architecture.md)    | Application architecture and processing workflow            |
+| [Docker Setup](docs/docker-setup.md)                    | Containerization and local environment setup                |
+| [CI/CD Documentation](docs/ci-cd.md)                    | Jenkins pipeline, testing, image publishing, and deployment |
+| [Kubernetes Setup](kubernetes/docs/kubernetes-setup.md) | Kubernetes configuration and deployment instructions        |
 
-```text
-api/
-app/
-worker/
-database/
-kubernetes/
-tests/
-docs/
-.github/
-docker-compose.yml
-docker-compose.test.yml
-Jenkinsfile
-requirements.txt
-```
+## License
 
-## Team Members
-
-| Student | Role | GitHub |
-|---|---|---|
-| Student 1 | Application Developer | TBD |
-| Student 2 | Database Engineer | TBD |
-| Student 3 | Containerization Engineer | TBD |
-| Student 4 | CI/CD Engineer | TBD |
-| Student 5 | Kubernetes Engineer | TBD |
-
-## Project Status
-
-Sprint 2 integration and CI/CD verification is documented in [`report.md`](report.md). Local Docker, persistence, tests, Bandit, and the Jenkins common pipeline are verified. The main-only Bandit and GHCR stages still require a fresh `main` branch build.
+This project was developed as an academic software engineering project.
