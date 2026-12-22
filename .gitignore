@@ -254,3 +254,7 @@ __pycache__/
 uploads/
 # Kubernetes secrets
 kubernetes/config/secrets.yaml
+
+# jenkins secrets 
+minikube-ca.crt
+jenkins-kubeconfig

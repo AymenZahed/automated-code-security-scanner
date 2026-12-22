@@ -16,15 +16,12 @@ spec:
       labels:
         app: scanner-api
     spec:
+      imagePullSecrets:
+        - name: ghcr-secret
       containers:
         - name: api
-          # Published by the Jenkins "Push Images to GHCR" stage.
-          # `main` is a movable tag, so imagePullPolicy must be Always to guarantee the
-          # freshly published build is pulled instead of a cached, outdated one.
-          # To deploy an immutable build instead, pin the commit SHA (IfNotPresent is then correct):
-          #   kubectl -n scanner set image deploy/scanner-api api=ghcr.io/aymenzahed/security-scanner-api:<git-sha>
-          image: ghcr.io/aymenzahed/security-scanner-api:main
-          imagePullPolicy: Always
+          image: ghcr.io/aymenzahed/security-scanner-api:1ecb37012b83cc6eca5e37c1811be25af47c07ce
+          imagePullPolicy: IfNotPresent
 
           ports:
             - name: http
