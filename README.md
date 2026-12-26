@@ -9,8 +9,8 @@ The objective of this project is to develop an automated code security scanning 
 | Team Member        | GitHub Username                                      | Role                      | Responsibility                                                   |
 | ------------------ | ---------------------------------------------------- | ------------------------- | ---------------------------------------------------------------- |
 | Chabani Amine      | [@aminech433](https://github.com/aminech433)         | Application Developer     | API development and application functionality                    |
-| Hammami Ahmed      | [@ahmedha88](https://github.com/ahmedha88)           | Database Engineer         | Database design, schema, and data persistence                    |
-| Mokkedem Hichem    | [@hichemmokkedem](https://github.com/hichemmokkedem) | Containerization Engineer | Dockerfiles and Docker Compose environment                       |
+| Mokkedem Hichem      | [@hichemmokkedem](https://github.com/hichemmokkedem)           | Database Engineer         | Database design, schema, and data persistence                    |
+| Hammami Ahmed    | [@ahmedha88](https://github.com/ahmedha88) | Containerization Engineer | Dockerfiles and Docker Compose environment                       |
 | Zahed Aymen        | [@AymenZahed](https://github.com/AymenZahed)         | CI/CD Engineer            | Automated testing, Jenkins pipeline, GHCR integration, and CI/CD |
 | Amrane Abdelhafidh | [@Abdelhafidh-87](https://github.com/Abdelhafidh-87) | Kubernetes Engineer       | Kubernetes manifests, cluster configuration, and deployment      |
 
